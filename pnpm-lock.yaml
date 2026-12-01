@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@microsoft/api-extractor@7.59.4>minimatch': 11.0.8
+  '@microsoft/api-extractor>minimatch@>=7.0.0 <11.0.1': 11.0.8
 
 importers:
 
