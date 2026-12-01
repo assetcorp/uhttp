@@ -14,7 +14,7 @@
   "dependencies": {
     "@delali/uhttp": "workspace:*",
     "@fastify/helmet": "13.2.0",
-    "@hono/node-server": "2.1.5",
+    "@hono/node-server": "2.1.6",
     "express": "5.3.0",
     "fastify": "5.12.7",
     "helmet": "8.3.0",
