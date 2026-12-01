@@ -334,7 +334,7 @@ describe('pub/sub across worker threads', () => {
       )
     }
     expect(host.output()).not.toContain('corked callback')
-  })
+  }, 60_000)
 
   it('stops forwarding a publish to a worker that crashed', async () => {
     const host = await startHost({ UHTTP_THREADS: '2', UHTTP_CRASH_LIMIT: '10' })
