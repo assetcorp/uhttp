@@ -4,16 +4,16 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 4
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
     groups:
-      production:
-        dependency-type: "production"
-      dev-dependencies:
-        dependency-type: "development"
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
     commit-message:
       prefix: "deps"
       prefix-development: "deps(dev)"
@@ -22,7 +22,26 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 4
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
     commit-message:
       prefix: "ci"
+
+  - package-ecosystem: "uv"
+    directory: "/benchmarks/writeup"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 0
+    cooldown:
+      default-days: 4
+    groups:
+      uv-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps"
