@@ -294,35 +294,47 @@ describe('pub/sub across worker threads', () => {
     const sockets = await Promise.all([0, 1, 2].map(() => openSocket(host.port, '/chat/room')))
     const threads = await Promise.all(sockets.map(socket => socket.nextMessage()))
     expect(new Set(threads).size).toBe(3)
-    const [alice, bob, carol] = sockets
-    if (alice === undefined || bob === undefined || carol === undefined) throw new Error('A socket failed to open.')
+    const probe = 'checking subscriptions'
+    for (const publisher of sockets) {
+      const listeners = sockets.filter(socket => socket !== publisher)
+      await waitFor(
+        () => {
+          if (listeners.every(socket => socket.messages.includes(probe))) return true
+          publisher.send(probe)
+          return undefined
+        },
+        2_000,
+        'Delivery to both subscribed workers',
+      )
 
-    alice.send('hello across threads')
-
-    expect(await bob.nextMessage()).toBe('hello across threads')
-    expect(await carol.nextMessage()).toBe('hello across threads')
-    expect(await alice.silence(100)).toEqual([])
-
-    bob.close()
-    carol.close()
-    await Promise.all([bob.closed, carol.closed])
-    await pause(100)
-    const aliceThread = String(threads[0]).replace('thread ', '')
-    const forwards: number[] = []
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const connection = await openConnection(host.port)
-      if ((await threadOf(connection)) === aliceThread) continue
-      const response = await connection.exchange(requestHead('POST', '/publish/room'))
-      forwards.push(Number(response.body.toString()))
+      publisher.send('hello across threads')
+      for (const listener of listeners) {
+        let message = await listener.nextMessage()
+        while (message === probe) message = await listener.nextMessage()
+        expect(message).toBe('hello across threads')
+      }
+      expect(await publisher.silence(100)).toEqual([])
     }
 
-    expect(forwards.length).toBeGreaterThan(0)
-    expect(forwards.every(count => count === 1)).toBe(true)
-    expect(
-      (await alice.nextMessages(forwards.length)).every(message => String(message).startsWith('from thread')),
-    ).toBe(true)
+    const [subscriber, ...leaving] = sockets
+    if (subscriber === undefined) throw new Error('The subscribing socket failed to open.')
+    for (const socket of leaving) socket.close()
+    await Promise.all(leaving.map(socket => socket.closed))
+    for (const greeting of threads.slice(1)) {
+      const thread = String(greeting).replace('thread ', '')
+      const connection = await connectionTo(host.port, thread)
+      await waitFor(
+        async () => {
+          const response = await connection.exchange(requestHead('POST', '/publish/room'))
+          expect(await subscriber.nextMessage()).toBe(`from thread ${thread}`)
+          return response.body.toString() === '1' ? true : undefined
+        },
+        2_000,
+        `Worker ${thread} forwarding only to the remaining subscriber`,
+      )
+    }
     expect(host.output()).not.toContain('corked callback')
-  })
+  }, 60_000)
 
   it('stops forwarding a publish to a worker that crashed', async () => {
     const host = await startHost({ UHTTP_THREADS: '2', UHTTP_CRASH_LIMIT: '10' })

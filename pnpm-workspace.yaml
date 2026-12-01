@@ -4,5 +4,8 @@ packages:
 
 minimumReleaseAge: 5760
 
+overrides:
+  '@microsoft/api-extractor>minimatch@>=7.0.0 <11.0.1': 11.0.8
+
 allowBuilds:
   nx: true

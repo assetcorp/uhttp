@@ -105,7 +105,7 @@
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#9ec36de7709996c58dce03d63796216c90a17136",
     "valibot": "1.5.0",
     "vitest": "5.0.3",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   },
   "peerDependencies": {
     "uWebSockets.js": ">=20.70.0 <21"
