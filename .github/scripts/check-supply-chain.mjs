@@ -141,7 +141,7 @@ const findWorkflowActions = content => {
 const checkWorkflows = () => {
   const failures = []
 
-  const files = [...listFiles(WORKFLOW_DIR, /\.ya?ml$/), ...listFiles('.github/actions', /\/action\.ya?ml$/)]
+  const files = [...listFiles(WORKFLOW_DIR, /\.ya?ml$/), ...listFiles('.', /(^|\/)action\.ya?ml$/)]
   for (const file of files) {
     const content = readFileSync(file, 'utf8')
 
