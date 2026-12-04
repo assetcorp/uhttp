@@ -11,7 +11,7 @@ import type { Exchange } from './state.js'
  * @internal
  */
 export function serverCloses(exchange: Exchange): boolean {
-  return exchange.closeAfterReply || exchange.startedArrival?.unbounded === true || !exchange.serving
+  return exchange.closeAfterReply || exchange.startedArrival?.unbounded === true || !exchange.permitsKeepAlive
 }
 
 /**

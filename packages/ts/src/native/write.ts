@@ -3,6 +3,7 @@ import { defaultErrorReply } from '../chain.js'
 import type { Context } from '../context.js'
 import type { UhttpError } from '../errors.js'
 import { closesConnection, type Exchange, lingersAfterReply, serverCloses } from '../exchange/index.js'
+import { headerBytes } from '../headers.js'
 import { bodyByteLength, errorReply, type Reply, statusHasBody } from '../reply.js'
 import { followBody } from './body.js'
 import { closeConnection, watchAbort } from './close.js'
@@ -10,9 +11,11 @@ import type { RequestFraming } from './framing.js'
 import { foldedPlainHeadOf, okHeadOf, writeHead } from './head.js'
 import { writeLingeringReply } from './linger.js'
 import { refuseLaterRequests } from './refuse.js'
-import { NativeStream } from './stream.js'
+import { ClosingStream, NativeStream } from './stream.js'
 
 const OK_STATUS = 200
+const CONNECTION = headerBytes('connection')
+const CLOSE = headerBytes('close')
 
 /**
  * Writes the current reply of a request to uWebSockets.js. For a reply with a body, the function
@@ -40,7 +43,13 @@ export function writeReply(res: HttpResponse, exchange: Exchange, context: Conte
     watchAbort(res, exchange)
     exchange.body?.keepFlowing()
     writeHead(res, exchange, reply)
-    if (serverCloses(exchange)) res.writeHeader('connection', 'close')
+    if (serverCloses(exchange)) {
+      res.writeHeader(CONNECTION, CLOSE)
+      if (exchange.closesEveryResponse) {
+        new ClosingStream(res, exchange, context, stream.length).start(stream.produce)
+        return false
+      }
+    }
     new NativeStream(res, exchange, context, stream.length).start(stream.produce)
     return false
   }
@@ -89,12 +98,16 @@ export function writeReplyAlone(res: HttpResponse, exchange: Exchange, reply: Re
 function endReply(res: HttpResponse, exchange: Exchange, reply: Reply, head: boolean): boolean {
   exchange.settleBody()
   const close = closesConnection(exchange)
-  const { stream } = reply
+  const stream = reply.stream
   const streamLength = stream?.length
   const lengthless = !statusHasBody(reply.status) || (stream !== undefined && streamLength === undefined)
-  if (lingersAfterReply(exchange, lengthless)) {
-    writeLingeringReply(res, exchange, reply, head)
-    return false
+  if (close) {
+    if (lingersAfterReply(exchange, lengthless)) {
+      if (exchange.closesEveryResponse && !lengthless) return endAfterUpload(res, exchange, reply, head)
+      writeLingeringReply(res, exchange, reply, head)
+      return false
+    }
+    if (exchange.closesEveryResponse) res.pause()
   }
   writeHead(res, exchange, reply)
   if (lengthless) res.endWithoutBody()
@@ -104,6 +117,18 @@ function endReply(res: HttpResponse, exchange: Exchange, reply: Reply, head: boo
   else res.end(reply.body ?? '')
   exchange.end()
   return true
+}
+
+function endAfterUpload(res: HttpResponse, exchange: Exchange, reply: Reply, head: boolean): false {
+  const saved = reply.body instanceof Uint8Array ? { ...reply, body: Buffer.from(reply.body) } : reply
+  watchAbort(res, exchange)
+  exchange.arrival.onEnd(() => {
+    if (!exchange.closed) res.cork(() => endReply(res, exchange, saved, head))
+  })
+  setImmediate(() => {
+    if (!exchange.closed) res.cork(() => writeLingeringReply(res, exchange, saved, head))
+  })
+  return false
 }
 
 /**
@@ -136,6 +161,7 @@ export function writeFramingRejection(
   followBody(res, exchange, framing)
   exchange.arrival.onEnd(() => {
     if (exchange.closed) return
+    if (exchange.closesEveryResponse) res.pause()
     writeHead(res, exchange, reply)
     if (head) res.endWithoutBody(bodyByteLength(reply.body), true)
     else res.end(reply.body ?? '', true)

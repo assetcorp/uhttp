@@ -96,16 +96,26 @@ export async function registerApp(
     hub !== undefined && app.webSockets.length > 0
       ? (await import('../websocket/behavior.js')).socketBehavior
       : undefined
+  const first = drain.firstRequest
+  first?.listen(native)
+  const registerRoute = (method: string, path: string, handler: Parameters<Register>[1]): void => {
+    registrarOf(native, method)(path, first?.guard(handler) ?? handler)
+  }
   const register = (): void => {
     if (hub !== undefined && behaviorOf !== undefined) {
-      for (const socket of app.webSockets) native.ws(socket.upgrade.path, behaviorOf(uws, app, socket, hub, drain))
+      for (const socket of app.webSockets) {
+        const behavior = behaviorOf(uws, app, socket, hub, drain)
+        if (first !== undefined && behavior.upgrade !== undefined) behavior.upgrade = first.guard(behavior.upgrade)
+        native.ws(socket.upgrade.path, behavior)
+      }
     }
     for (const route of app.routes) {
-      registrarOf(native, route.method)(route.path, routeHandler(app, route, route.method, drain))
+      registerRoute(route.method, route.path, routeHandler(app, route, route.method, drain))
       if (route.method !== 'GET') continue
-      registrarOf(native, 'HEAD')(route.path, routeHandler(app, headRouteOf(route), 'HEAD', drain))
+      registerRoute('HEAD', route.path, routeHandler(app, headRouteOf(route), 'HEAD', drain))
     }
-    native.any('/*', fallbackHandler(app, drain))
+    const fallback = fallbackHandler(app, drain)
+    native.any('/*', first?.guard(fallback) ?? fallback)
   }
   register()
   for (const [hostname] of tls?.hostnames ?? []) {

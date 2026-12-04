@@ -82,10 +82,11 @@ function setupOf(value: unknown): WorkerSetup | undefined {
   const tls: unknown = Reflect.get(value, 'tls')
   const flag: unknown = Reflect.get(value, 'exitFlag')
   const memory: unknown = Reflect.get(value, 'memory')
+  const closeAfterResponse: unknown = Reflect.get(value, 'closeAfterResponse')
   if (typeof module !== 'string' || !(origin instanceof Uint8Array) || !(flag instanceof Int32Array)) return undefined
-  if (!(memory instanceof SharedArrayBuffer)) return undefined
-  if (tls === undefined) return { module, origin, tls: undefined, exitFlag: flag, memory }
-  return isCheckedTls(tls) ? { module, origin, tls, exitFlag: flag, memory } : undefined
+  if (!(memory instanceof SharedArrayBuffer) || typeof closeAfterResponse !== 'boolean') return undefined
+  if (tls !== undefined && !isCheckedTls(tls)) return undefined
+  return { module, origin, tls, closeAfterResponse, exitFlag: flag, memory }
 }
 
 async function drainAndExit(request: DrainRequest): Promise<void> {
@@ -148,7 +149,7 @@ async function start(setup: WorkerSetup): Promise<void> {
   const uws = loadUws()
   const native = await nativeAppOf(uws, setup.tls, true)
   pendingNative = native
-  const drain = new Drain(setup.tls !== undefined)
+  const drain = new Drain(setup.tls !== undefined, setup.closeAfterResponse)
   const hub = await hubOf(native, compiled, setup.origin)
   await registerApp(uws, native, compiled, hub, drain, setup.tls)
   const relay = hub === undefined ? undefined : new ThreadRelay(hub)

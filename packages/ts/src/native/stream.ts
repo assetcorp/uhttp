@@ -73,6 +73,10 @@ export class NativeStream implements ResponseStream {
     this.#exchange.onClose(listener)
   }
 
+  protected logFailure(error: unknown): void {
+    logServerError(this.#exchange.runtime.logger, error, this.#context.req.method, this.#context.req.path)
+  }
+
   write(chunk: string | Uint8Array): Promise<boolean> {
     if (this.#exchange.closed) return Promise.resolve(false)
     const bytes = toBytes(chunk)
@@ -205,7 +209,7 @@ export class NativeStream implements ResponseStream {
     this.#exchange.settleBody()
     const res = this.#res
     if (this.#holdsEnd()) {
-      holdForBody(
+      this.waitForBody(
         res,
         this.#exchange,
         () => this.#complete(),
@@ -220,7 +224,21 @@ export class NativeStream implements ResponseStream {
   }
 
   #holdsEnd(): boolean {
-    return !this.#readingStopped && closesBeforeBodyEnds(this.#exchange)
+    return !this.#readingStopped && this.requiresHold(this.#exchange)
+  }
+
+  protected requiresHold(exchange: Exchange): boolean {
+    return closesBeforeBodyEnds(exchange)
+  }
+
+  protected emptyWrite(): Promise<boolean> {
+    if (this.closed) return Promise.resolve(false)
+    const error = streamWriteError(this.#returned, this.#accepted, 0, this.#length)
+    return error === undefined ? Promise.resolve(true) : Promise.reject(error)
+  }
+
+  protected waitForBody(res: HttpResponse, exchange: Exchange, resume: () => void, stop: () => void): void {
+    holdForBody(res, exchange, resume, stop)
   }
 
   #stopReadingOnceDrained(): void {
@@ -240,7 +258,7 @@ export class NativeStream implements ResponseStream {
   #hold(bytes: Uint8Array): Promise<boolean> {
     return new Promise(resolve => {
       this.#held = { bytes, resolve }
-      holdForBody(
+      this.waitForBody(
         this.#res,
         this.#exchange,
         () => this.#releaseHeld(),
@@ -263,8 +281,42 @@ export class NativeStream implements ResponseStream {
 
   #fail(error: unknown): void {
     this.#returned = true
-    logServerError(this.#exchange.runtime.logger, error, this.#context.req.method, this.#context.req.path)
+    this.logFailure(error)
     if (this.#exchange.closed) return
     setImmediate(() => closeConnection(this.#res, this.#exchange))
+  }
+}
+
+/**
+ * Sends the last byte of a fixed-length stream or the terminator of a chunked stream after the
+ * socket has drained and the server has stopped reading further requests.
+ *
+ * @internal
+ */
+export class ClosingStream extends NativeStream {
+  override onClose(listener: () => void): void {
+    super.onClose(() => {
+      try {
+        const result: unknown = listener()
+        if (result instanceof Promise) result.catch(error => this.logFailure(error))
+      } catch (error) {
+        this.logFailure(error)
+      }
+    })
+  }
+
+  override write(chunk: string | Uint8Array): Promise<boolean> {
+    return chunk.length === 0 ? this.emptyWrite() : super.write(chunk)
+  }
+
+  protected override requiresHold(): boolean {
+    return true
+  }
+
+  protected override waitForBody(res: HttpResponse, exchange: Exchange, _resume: () => void, stop: () => void): void {
+    const finish = (): void => {
+      setImmediate(stop)
+    }
+    if (!holdForBody(res, exchange, finish, finish)) finish()
   }
 }

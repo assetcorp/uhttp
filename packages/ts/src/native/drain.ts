@@ -1,4 +1,16 @@
 import { WEBSOCKET_GOING_AWAY_CODE, WEBSOCKET_GOING_AWAY_REASON } from '../constants.js'
+import { Exchange } from '../exchange/state.js'
+import type { AppRuntime } from '../runtime.js'
+import { FirstRequest } from './first-request.js'
+
+function trackedExchange(first: FirstRequest): typeof Exchange {
+  return class extends Exchange {
+    constructor(runtime: AppRuntime, drain?: Drain) {
+      super(runtime, drain)
+      first.track(this)
+    }
+  }
+}
 
 /**
  * The app of uWebSockets.js serves every request in this mode.
@@ -64,6 +76,12 @@ export class Drain {
   mode: DrainMode = SERVING
   /** This is `true` when the app serves HTTPS, which means that every client of the app connects over TLS. */
   readonly secure: boolean
+  /** A server that closes every response tracks pipelined requests here, including during a reload. */
+  readonly firstRequest: FirstRequest | undefined
+  /** Each handler creates exchanges with the connection policy that the listener selected at startup. */
+  readonly RequestExchange: typeof Exchange
+  /** Clients can reuse connections while this is true. A reload or shutdown clears it. */
+  permitsKeepAlive: boolean
   readonly #sockets = new Set<ClosableSocket>()
   #pending = 0
   #emptied: PromiseWithResolvers<void> | undefined
@@ -72,9 +90,14 @@ export class Drain {
    * Creates the drain of one app of uWebSockets.js.
    *
    * @param secure - The package passes `true` for an app that serves HTTPS.
+   * @param closeAfterResponse - The package passes the connection policy of the server.
    */
-  constructor(secure: boolean) {
+  constructor(secure: boolean, closeAfterResponse: boolean) {
     this.secure = secure
+    this.permitsKeepAlive = !closeAfterResponse
+    const first = closeAfterResponse ? new FirstRequest() : undefined
+    this.firstRequest = first
+    this.RequestExchange = first === undefined ? Exchange : trackedExchange(first)
   }
 
   /** Records a response that stays open after the handler of uWebSockets.js returns. */
@@ -117,6 +140,7 @@ export class Drain {
    * Every call returns the same promise.
    */
   start(mode: LeavingMode): Promise<void> {
+    this.permitsKeepAlive = false
     if (mode > this.mode) this.mode = mode
     const sockets = [...this.#sockets]
     for (const socket of sockets) socket.end(WEBSOCKET_GOING_AWAY_CODE, WEBSOCKET_GOING_AWAY_REASON)

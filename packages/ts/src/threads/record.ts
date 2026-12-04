@@ -105,7 +105,12 @@ export function startWorker(
 ): WorkerRecord {
   const heap = options.workerHeapMb
   const exitFlag = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
-  const workerData: WorkerSetup = { ...setup, tls: options.tls, exitFlag }
+  const workerData: WorkerSetup = {
+    ...setup,
+    tls: options.tls,
+    closeAfterResponse: options.closeAfterResponse,
+    exitFlag,
+  }
   const worker = new Worker(WORKER_ENTRY, {
     workerData,
     resourceLimits: heap === undefined ? undefined : { maxOldGenerationSizeMb: heap },

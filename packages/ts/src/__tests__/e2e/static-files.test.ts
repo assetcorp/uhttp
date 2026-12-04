@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createApp } from '../../index.js'
+import { createApp, serve } from '../../index.js'
 import { serveStatic } from '../../middleware/static/index.js'
 import { MIB } from '../helpers/apps.js'
 import { openConnection, requestHead, send } from '../helpers/http-client.js'
 import { errorBody, expectHello } from '../helpers/replies.js'
-import { pause, start } from '../helpers/server.js'
+import { pause, start, track } from '../helpers/server.js'
 
 const LARGE_BYTES = 16 * MIB
 const APP_SCRIPT = 'console.log("shop")'
@@ -60,24 +60,32 @@ afterAll(() => {
 })
 
 describe('static files over the network', () => {
-  it('sends every byte of a 16 MiB file to a client that reads slowly, and keeps the connection open', async () => {
-    const server = await start(staticApp())
-    const connection = await openConnection(server.port)
+  it.each([false, true])(
+    'sends every byte of a 16 MiB file to a slow client with closeAfterResponse set to %s',
+    async closeAfterResponse => {
+      const server = track(await serve({ app: staticApp(), host: '127.0.0.1', port: 0, closeAfterResponse }))
+      const connection = await openConnection(server.port)
 
-    connection.pauseReading()
-    void connection.write(requestHead('GET', '/assets/video.mp4'))
-    await pause(200)
-    connection.resumeReading()
-    const response = await connection.response({ waitMs: 10_000 })
+      connection.pauseReading()
+      void connection.write(requestHead('GET', '/assets/video.mp4'))
+      await pause(200)
+      connection.resumeReading()
+      const response = await connection.response({ waitMs: 10_000 })
 
-    expect(response.status).toBe(200)
-    expect(response.framing).toBe('length')
-    expect(response.headers.get('content-length')).toEqual([String(LARGE_BYTES)])
-    expect(response.headers.get('content-type')).toEqual(['video/mp4'])
-    expect(sha256(response.body)).toBe(sha256(large))
-    await expectHello(connection)
-    expect(connection.state).toBe('open')
-  })
+      expect(response.status).toBe(200)
+      expect(response.framing).toBe('length')
+      expect(response.headers.get('content-length')).toEqual([String(LARGE_BYTES)])
+      expect(response.headers.get('content-type')).toEqual(['video/mp4'])
+      expect(sha256(response.body)).toBe(sha256(large))
+      if (closeAfterResponse) {
+        expect(response.headers.get('connection')).toEqual(['close'])
+        connection.destroy()
+      } else {
+        await expectHello(connection)
+        expect(connection.state).toBe('open')
+      }
+    },
+  )
 
   it('sends a 206 with the bytes of the range, then a 304 for the entity tag, then a HEAD reply, on one connection', async () => {
     const server = await start(staticApp())
