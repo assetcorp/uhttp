@@ -1,0 +1,120 @@
+name: Prepare and stage the npm package
+description: Build the selected version and submit its tarball for approval
+inputs:
+  version:
+    description: The version or stable version increment
+    required: true
+  dist-tag:
+    description: The npm dist-tag for the approved release
+    required: true
+  dry-run:
+    description: Preview the release in the checkout
+    required: true
+  release-token:
+    description: The GitHub token for a stable release
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Check the npm CLI version
+      shell: bash
+      env:
+        STAGING_NPM_VERSION: 11.19.1
+      run: |
+        installed=$(./node_modules/.bin/npm --version)
+        if [[ "$installed" != "$STAGING_NPM_VERSION" ]]; then
+          echo "::error::Staged publishing requires npm $STAGING_NPM_VERSION. The installed version is $installed."
+          exit 1
+        fi
+
+    - name: Resolve the release version
+      id: resolve
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DIST_TAG: ${{ inputs.dist-tag }}
+      run: node .github/scripts/release-version.mjs >> "$GITHUB_OUTPUT"
+
+    - name: Build the package
+      shell: bash
+      run: pnpm nx run uhttp:build
+
+    - name: Verify the release commit
+      if: inputs.dry-run == 'false' || github.ref_type == 'tag'
+      shell: bash
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+        DIST_TAG: ${{ inputs.dist-tag }}
+      run: |
+        git fetch origin main
+        if [[ "$GITHUB_REF_TYPE" == 'tag' ]]; then
+          if [[ "$DIST_TAG" != 'latest' || "$GITHUB_REF" != "refs/tags/uhttp@v$VERSION" ]] ||
+             ! git merge-base --is-ancestor HEAD FETCH_HEAD ||
+             [[ "$(git show FETCH_HEAD:packages/ts/package.json | jq -er .version)" != "$VERSION" ]] ||
+             [[ "$(jq -er .version packages/ts/package.json)" != "$VERSION" ]]; then
+            echo "::error::Select the stable release tag for the current package version on main."
+            exit 1
+          fi
+          git fetch origin "$GITHUB_REF"
+          if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::The remote release tag has changed since dispatch."
+            exit 1
+          fi
+        elif [[ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]]; then
+          echo "::error::Dispatch the release from the current tip of main."
+          exit 1
+        fi
+
+    - name: Prepare the stable GitHub release
+      if: inputs.dist-tag == 'latest'
+      shell: bash
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        GH_TOKEN: ${{ inputs.dry-run == 'true' && github.token || inputs.release-token }}
+        GITHUB_TOKEN: ${{ inputs.dry-run == 'true' && github.token || inputs.release-token }}
+      run: |
+        args=(--projects=uhttp --skip-publish)
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        if [[ "$DRY_RUN" == 'true' ]]; then
+          args+=(--dry-run)
+        else
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Set RELEASE_PAT before dispatching a stable release."
+            exit 1
+          fi
+          gh auth setup-git
+        fi
+        tag="uhttp@v$VERSION"
+        if git show-ref --verify --quiet "refs/tags/$tag"; then
+          if [[ "$(git rev-list -1 "$tag")" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::The release tag points to another commit."
+            exit 1
+          fi
+          if [[ "$DRY_RUN" == 'false' ]] && ! gh release view "$tag" > /dev/null; then
+            gh release create "$tag" --verify-tag --generate-notes
+          fi
+        else
+          pnpm nx release "$VERSION" "${args[@]}"
+        fi
+
+    - name: Set the package version in the temporary checkout
+      if: inputs.dry-run == 'true' || inputs.dist-tag == 'next'
+      shell: bash
+      working-directory: packages/ts
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+      run: ../../node_modules/.bin/npm version "$VERSION" --no-git-tag-version --ignore-scripts --allow-same-version
+
+    - name: Pack and stage the release with provenance
+      shell: bash
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+        DIST_TAG: ${{ inputs.dist-tag }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: node .github/scripts/stage-package.mjs
