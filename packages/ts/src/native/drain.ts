@@ -8,6 +8,14 @@ import { WEBSOCKET_GOING_AWAY_CODE, WEBSOCKET_GOING_AWAY_REASON } from '../const
 export const SERVING = 0
 
 /**
+ * The app serves requests and accepts WebSocket upgrades in this mode. Each HTTP reply closes
+ * the connection.
+ *
+ * @internal
+ */
+export const SERVING_WITHOUT_KEEP_ALIVE = -1
+
+/**
  * In this mode, the app of uWebSockets.js serves the requests on its open connections and closes
  * each connection after its reply, because a reload replaces the app.
  *
@@ -28,7 +36,7 @@ export const CLOSING = 2
  *
  * @internal
  */
-export type DrainMode = typeof SERVING | typeof RETIRING | typeof CLOSING
+export type DrainMode = typeof SERVING | typeof SERVING_WITHOUT_KEEP_ALIVE | typeof RETIRING | typeof CLOSING
 
 /**
  * The package moves an app of uWebSockets.js out of {@link SERVING} to one of these modes.
@@ -60,8 +68,8 @@ export interface ClosableSocket {
  * @internal
  */
 export class Drain {
-  /** The app is in this mode, which the package changes only from {@link SERVING} towards {@link CLOSING}. */
-  mode: DrainMode = SERVING
+  /** The app is in this mode until the server reloads or closes it. */
+  mode: DrainMode
   /** This is `true` when the app serves HTTPS, which means that every client of the app connects over TLS. */
   readonly secure: boolean
   readonly #sockets = new Set<ClosableSocket>()
@@ -72,9 +80,11 @@ export class Drain {
    * Creates the drain of one app of uWebSockets.js.
    *
    * @param secure - The package passes `true` for an app that serves HTTPS.
+   * @param closeAfterResponse - The package passes the connection policy of the server.
    */
-  constructor(secure: boolean) {
+  constructor(secure: boolean, closeAfterResponse: boolean) {
     this.secure = secure
+    this.mode = closeAfterResponse ? SERVING_WITHOUT_KEEP_ALIVE : SERVING
   }
 
   /** Records a response that stays open after the handler of uWebSockets.js returns. */
@@ -95,7 +105,7 @@ export class Drain {
    * @param socket - The package passes the socket that opens.
    */
   opened(socket: ClosableSocket): void {
-    if (this.mode === SERVING) this.#sockets.add(socket)
+    if (this.mode <= SERVING) this.#sockets.add(socket)
     else socket.end(WEBSOCKET_GOING_AWAY_CODE, WEBSOCKET_GOING_AWAY_REASON)
   }
 

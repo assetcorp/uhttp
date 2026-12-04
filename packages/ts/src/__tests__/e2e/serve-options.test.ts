@@ -38,6 +38,8 @@ describe('the options of serve()', () => {
       { app, path: socketPath(), port: 0 },
       { app, path: socketPath(), host: '127.0.0.1' },
       { app, path: '' },
+      { app, port: 0, closeAfterResponse: null },
+      { app, port: 0, closeAfterResponse: 'false' },
       { app },
       { app: 'not an app', port: 0 },
       { app: module, port: 0, threads: -1 },

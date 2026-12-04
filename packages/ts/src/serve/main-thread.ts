@@ -22,8 +22,8 @@ interface Https {
   readonly acceptor: TemplatedApp
 }
 
-function generationOf(native: TemplatedApp, secure: boolean): Generation {
-  return { native, drain: new Drain(secure), closed: false }
+function generationOf(native: TemplatedApp, options: CheckedServeOptions): Generation {
+  return { native, drain: new Drain(options.tls !== undefined, options.closeAfterResponse), closed: false }
 }
 
 function closeGeneration(generation: Generation): void {
@@ -75,7 +75,7 @@ class MainThreadServer {
     const https = this.#https
     if (https === undefined) throw reloadWithoutTlsError()
     if (this.#closing) throw closingError()
-    const next = generationOf(await nativeAppOf(this.#uws, https.tls, true), true)
+    const next = generationOf(await nativeAppOf(this.#uws, https.tls, true), this.#options)
     try {
       await registerApp(this.#uws, next.native, this.#compiled, this.#hub, next.drain, https.tls)
     } catch (error) {
@@ -105,9 +105,10 @@ interface Started {
   readonly https: Https | undefined
 }
 
-async function startApp(uws: Uws, compiled: CompiledApp, tls: CheckedTls | undefined): Promise<Started> {
+async function startApp(uws: Uws, compiled: CompiledApp, options: CheckedServeOptions): Promise<Started> {
+  const { tls } = options
   const native = await nativeAppOf(uws, tls, true)
-  const generation = generationOf(native, tls !== undefined)
+  const generation = generationOf(native, options)
   let hub: Hub | undefined
   let https: Https | undefined
   try {
@@ -142,7 +143,7 @@ async function startApp(uws: Uws, compiled: CompiledApp, tls: CheckedTls | undef
 export async function serveOnMainThread(uws: Uws, options: CheckedServeOptions): Promise<Server> {
   const app = options.app instanceof URL ? await importApp(options.app) : options.app
   const compiled = compiledOf(app)
-  const started = await startApp(uws, compiled, options.tls)
+  const started = await startApp(uws, compiled, options)
   const server = new MainThreadServer(uws, options, compiled, started)
   let listener: Listener
   try {

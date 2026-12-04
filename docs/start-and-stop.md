@@ -20,6 +20,18 @@ console.log(`The server listens on port ${server.port}.`)
 
 The server binds its port exclusively, so `serve()` rejects with `LISTEN_FAILED` when another server already listens on that port. To start several processes on one port, set `reusePort` on each of them, so that the operating system lets them share it. However, a server that sets `reusePort` fails to bind a port to which a server without `reusePort` is bound, since the operating system shares a port only between servers that both set the option. `serve()` rejects with `INVALID_SERVE_OPTIONS` when you pass `reusePort` with port 0 or with a Unix socket path.
 
+## Close the connection after each response
+
+Set `closeAfterResponse: true` if your reverse proxy keeps idle upstream connections longer than the server does. With keep-alive, the proxy can send a POST as the server closes the idle connection. With this option, the server sends `Connection: close` so that the proxy opens a new connection for its next request.
+
+```ts
+const server = await serve({ app, port: 3000, closeAfterResponse: true })
+```
+
+The option defaults to `false`. For a streamed response, including a static file, the server sends the header before the first body byte. After the stream ends, the server accepts no further requests on that connection. The proxy can close it immediately, or uWebSockets.js will close it at its idle timeout.
+
+The server can also delay closing the socket when a response prohibits a content length or the client is sending a request body. This gives the client time to read the reply. A successful WebSocket upgrade keeps the connection open for messages.
+
 ## Listen on a Unix socket
 
 Pass `path` in place of `port` and `host` to listen on a Unix socket, which a reverse proxy on the same machine can connect to. Before it binds the path, the package removes a socket file on which no server listens. `serve()` rejects with `LISTEN_FAILED` when the file at the path is not a socket, or when a server listens on that socket.

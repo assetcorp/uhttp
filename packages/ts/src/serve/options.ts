@@ -56,6 +56,12 @@ export interface ServeOptions {
    */
   reusePort?: boolean
   /**
+   * Set this to `true` when a reverse proxy can reuse an idle connection after the server starts
+   * closing it. The server sends `Connection: close` with each HTTP reply. By default, clients
+   * can reuse the connection. WebSocket connections stay open after the upgrade.
+   */
+  closeAfterResponse?: boolean
+  /**
    * Once the server listens, the package sets the mode of the Unix socket file to this mode, such
    * as `0o660` to let the group of the process connect. The mode is `0o600` by default, so that only
    * the user who owns the process can connect. Pass it with a path alone.
@@ -114,6 +120,8 @@ export interface CheckedServeOptions {
   readonly app: App | URL
   /** The server listens on this address. */
   readonly address: ListenAddress
+  /** The server asks the client to open a new connection for each HTTP request when this is true. */
+  readonly closeAfterResponse: boolean
   /** The package starts this many worker threads. At 0, the main thread serves every request. */
   readonly threads: number
   /** The package limits the main heap of each worker to this many megabytes. Node.js applies its default limit when this is `undefined`. */
@@ -213,7 +221,8 @@ function checkedAddress(options: ServeOptions, threads: number): ListenAddress {
  * @internal
  */
 export function checkedServeOptions(options: ServeOptions): CheckedServeOptions {
-  const { app } = options
+  const { app, closeAfterResponse = false } = options
+  if (typeof closeAfterResponse !== 'boolean') throw invalid('Set closeAfterResponse to true or false.')
   if (!(app instanceof App) && !(app instanceof URL)) {
     throw invalid('Pass the app from createApp(), or the URL of a module that exports it, as the app option.')
   }
@@ -231,6 +240,7 @@ export function checkedServeOptions(options: ServeOptions): CheckedServeOptions 
   return {
     app,
     address: checkedAddress(options, threads),
+    closeAfterResponse,
     threads,
     workerHeapMb: heap === undefined ? undefined : checkedHeap(heap),
     crashLimit: wholeNumberIn(

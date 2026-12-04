@@ -62,7 +62,7 @@ function finish(upgrade: Upgrade): boolean {
   if (reply === undefined) return false
   try {
     if (reply.status !== SWITCHING_PROTOCOLS_STATUS) return writeReply(res, exchange, context, reply)
-    if (upgrade.drain.mode !== SERVING) {
+    if (upgrade.drain.mode > SERVING) {
       const refusal = serverClosingReply()
       exchange.assign(refusal)
       return writeReply(res, exchange, context, refusal)
@@ -170,7 +170,7 @@ export function upgradeHandler(app: CompiledApp, socket: CompiledWebSocket, hub:
   return (res, req, socketContext) => {
     const exchange = new Exchange(app.runtime, drain)
     const ended =
-      drain.mode === SERVING ? answer(res, req, socketContext, exchange) : answerWhileClosing(res, req, exchange)
+      drain.mode <= SERVING ? answer(res, req, socketContext, exchange) : answerWhileClosing(res, req, exchange)
     if (!ended) watchAbort(res, exchange)
   }
 }

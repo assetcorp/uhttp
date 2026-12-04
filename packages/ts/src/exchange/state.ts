@@ -1,6 +1,6 @@
 import { BodyArrival } from '../arrival.js'
 import { UhttpError } from '../errors.js'
-import { type Drain, SERVING } from '../native/drain.js'
+import { type Drain, SERVING, SERVING_WITHOUT_KEEP_ALIVE } from '../native/drain.js'
 import type { Reply } from '../reply.js'
 import {
   type ContextHeaders,
@@ -190,9 +190,14 @@ export class Exchange implements ResponseParts {
     return this.arrivalState
   }
 
-  /** This is `true` while the app of uWebSockets.js that serves the request neither closes nor reloads, and for a request through `app.request()`. */
-  get serving(): boolean {
+  /** This is true when the server permits another HTTP request on the connection. */
+  get permitsKeepAlive(): boolean {
     return this.drain === undefined || this.drain.mode === SERVING_MODE
+  }
+
+  /** This is true when the server serves one request per HTTP connection. */
+  get closesEveryResponse(): boolean {
+    return this.drain?.mode === SERVING_WITHOUT_KEEP_ALIVE
   }
 
   /**

@@ -16,6 +16,8 @@ export interface WorkerSetup {
   readonly origin: Uint8Array
   /** The worker serves HTTPS with these certificates, or plain HTTP when this is `undefined`. */
   readonly tls: CheckedTls | undefined
+  /** The worker applies this connection policy to each HTTP reply. */
+  readonly closeAfterResponse: boolean
   /**
    * The worker sets the first element of this shared array to 1 after it closes its connections
    * and before it exits, so that the main thread can wait for the worker in its exit hook.

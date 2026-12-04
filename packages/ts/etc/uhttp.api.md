@@ -230,6 +230,7 @@ export function serve(options: ServeOptions): Promise<Server>;
 // @public
 export interface ServeOptions {
     app: App | URL;
+    closeAfterResponse?: boolean;
     crashLimit?: number;
     crashWindowMs?: number;
     gracePeriodMs?: number;
