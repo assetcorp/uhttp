@@ -2,7 +2,7 @@ import type { HttpRequest, HttpResponse } from 'uWebSockets.js'
 import { runChain, settleError, settleResult } from '../chain.js'
 import type { CompiledApp, CompiledRoute } from '../compile.js'
 import { type Context, createContext, createLazyContext, releaseRequest } from '../context.js'
-import { Exchange } from '../exchange/index.js'
+import type { Exchange } from '../exchange/index.js'
 import { Reply } from '../reply.js'
 import { CopiedRequest, type ReleasableRequest, type RequestCopy } from '../request.js'
 import type { DecodedChain } from '../resolve.js'
@@ -141,6 +141,7 @@ export function directHandler(
   drain: Drain,
   chain: DecodedChain,
 ): NativeHandler {
+  const Exchange = drain.RequestExchange
   const head = method === 'HEAD'
   const lazy = copiesLazily(route)
   const copy: RequestCopy = (exchange, live) =>

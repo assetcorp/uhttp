@@ -73,6 +73,10 @@ export class NativeStream implements ResponseStream {
     this.#exchange.onClose(listener)
   }
 
+  protected logFailure(error: unknown): void {
+    logServerError(this.#exchange.runtime.logger, error, this.#context.req.method, this.#context.req.path)
+  }
+
   write(chunk: string | Uint8Array): Promise<boolean> {
     if (this.#exchange.closed) return Promise.resolve(false)
     const bytes = toBytes(chunk)
@@ -277,7 +281,7 @@ export class NativeStream implements ResponseStream {
 
   #fail(error: unknown): void {
     this.#returned = true
-    logServerError(this.#exchange.runtime.logger, error, this.#context.req.method, this.#context.req.path)
+    this.logFailure(error)
     if (this.#exchange.closed) return
     setImmediate(() => closeConnection(this.#res, this.#exchange))
   }
@@ -290,6 +294,17 @@ export class NativeStream implements ResponseStream {
  * @internal
  */
 export class ClosingStream extends NativeStream {
+  override onClose(listener: () => void): void {
+    super.onClose(() => {
+      try {
+        const result: unknown = listener()
+        if (result instanceof Promise) result.catch(error => this.logFailure(error))
+      } catch (error) {
+        this.logFailure(error)
+      }
+    })
+  }
+
   override write(chunk: string | Uint8Array): Promise<boolean> {
     return chunk.length === 0 ? this.emptyWrite() : super.write(chunk)
   }

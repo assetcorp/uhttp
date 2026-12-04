@@ -98,26 +98,16 @@ export function writeReplyAlone(res: HttpResponse, exchange: Exchange, reply: Re
 function endReply(res: HttpResponse, exchange: Exchange, reply: Reply, head: boolean): boolean {
   exchange.settleBody()
   const close = closesConnection(exchange)
-  if (!close || !exchange.closesEveryResponse) return writeEnd(res, exchange, reply, head, close)
-  watchAbort(res, exchange)
-  setImmediate(() => {
-    if (exchange.closed) return
-    try {
-      res.cork(() => writeEnd(res, exchange, reply, head, true))
-    } catch {
-      closeConnection(res, exchange)
-    }
-  })
-  return false
-}
-
-function writeEnd(res: HttpResponse, exchange: Exchange, reply: Reply, head: boolean, close: boolean): boolean {
   const stream = reply.stream
   const streamLength = stream?.length
   const lengthless = !statusHasBody(reply.status) || (stream !== undefined && streamLength === undefined)
-  if (close && lingersAfterReply(exchange, lengthless)) {
-    writeLingeringReply(res, exchange, reply, head)
-    return false
+  if (close) {
+    if (lingersAfterReply(exchange, lengthless)) {
+      if (exchange.closesEveryResponse && !lengthless) return endAfterUpload(res, exchange, reply, head)
+      writeLingeringReply(res, exchange, reply, head)
+      return false
+    }
+    if (exchange.closesEveryResponse) res.pause()
   }
   writeHead(res, exchange, reply)
   if (lengthless) res.endWithoutBody()
@@ -127,6 +117,18 @@ function writeEnd(res: HttpResponse, exchange: Exchange, reply: Reply, head: boo
   else res.end(reply.body ?? '')
   exchange.end()
   return true
+}
+
+function endAfterUpload(res: HttpResponse, exchange: Exchange, reply: Reply, head: boolean): false {
+  const saved = reply.body instanceof Uint8Array ? { ...reply, body: Buffer.from(reply.body) } : reply
+  watchAbort(res, exchange)
+  exchange.arrival.onEnd(() => {
+    if (!exchange.closed) res.cork(() => endReply(res, exchange, saved, head))
+  })
+  setImmediate(() => {
+    if (!exchange.closed) res.cork(() => writeLingeringReply(res, exchange, saved, head))
+  })
+  return false
 }
 
 /**
@@ -159,6 +161,7 @@ export function writeFramingRejection(
   followBody(res, exchange, framing)
   exchange.arrival.onEnd(() => {
     if (exchange.closed) return
+    if (exchange.closesEveryResponse) res.pause()
     writeHead(res, exchange, reply)
     if (head) res.endWithoutBody(bodyByteLength(reply.body), true)
     else res.end(reply.body ?? '', true)

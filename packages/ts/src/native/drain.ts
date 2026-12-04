@@ -1,4 +1,16 @@
 import { WEBSOCKET_GOING_AWAY_CODE, WEBSOCKET_GOING_AWAY_REASON } from '../constants.js'
+import { Exchange } from '../exchange/state.js'
+import type { AppRuntime } from '../runtime.js'
+import { FirstRequest } from './first-request.js'
+
+function trackedExchange(first: FirstRequest): typeof Exchange {
+  return class extends Exchange {
+    constructor(runtime: AppRuntime, drain?: Drain) {
+      super(runtime, drain)
+      first.track(this)
+    }
+  }
+}
 
 /**
  * The app of uWebSockets.js serves every request in this mode.
@@ -6,14 +18,6 @@ import { WEBSOCKET_GOING_AWAY_CODE, WEBSOCKET_GOING_AWAY_REASON } from '../const
  * @internal
  */
 export const SERVING = 0
-
-/**
- * The app serves requests and accepts WebSocket upgrades in this mode. Each HTTP reply closes
- * the connection.
- *
- * @internal
- */
-export const SERVING_WITHOUT_KEEP_ALIVE = -1
 
 /**
  * In this mode, the app of uWebSockets.js serves the requests on its open connections and closes
@@ -36,7 +40,7 @@ export const CLOSING = 2
  *
  * @internal
  */
-export type DrainMode = typeof SERVING | typeof SERVING_WITHOUT_KEEP_ALIVE | typeof RETIRING | typeof CLOSING
+export type DrainMode = typeof SERVING | typeof RETIRING | typeof CLOSING
 
 /**
  * The package moves an app of uWebSockets.js out of {@link SERVING} to one of these modes.
@@ -68,10 +72,16 @@ export interface ClosableSocket {
  * @internal
  */
 export class Drain {
-  /** The app is in this mode until the server reloads or closes it. */
-  mode: DrainMode
+  /** The app is in this mode, which the package changes only from {@link SERVING} towards {@link CLOSING}. */
+  mode: DrainMode = SERVING
   /** This is `true` when the app serves HTTPS, which means that every client of the app connects over TLS. */
   readonly secure: boolean
+  /** A server that closes every response tracks pipelined requests here, including during a reload. */
+  readonly firstRequest: FirstRequest | undefined
+  /** Each handler creates exchanges with the connection policy that the listener selected at startup. */
+  readonly RequestExchange: typeof Exchange
+  /** Clients can reuse connections while this is true. A reload or shutdown clears it. */
+  permitsKeepAlive: boolean
   readonly #sockets = new Set<ClosableSocket>()
   #pending = 0
   #emptied: PromiseWithResolvers<void> | undefined
@@ -84,7 +94,10 @@ export class Drain {
    */
   constructor(secure: boolean, closeAfterResponse: boolean) {
     this.secure = secure
-    this.mode = closeAfterResponse ? SERVING_WITHOUT_KEEP_ALIVE : SERVING
+    this.permitsKeepAlive = !closeAfterResponse
+    const first = closeAfterResponse ? new FirstRequest() : undefined
+    this.firstRequest = first
+    this.RequestExchange = first === undefined ? Exchange : trackedExchange(first)
   }
 
   /** Records a response that stays open after the handler of uWebSockets.js returns. */
@@ -105,7 +118,7 @@ export class Drain {
    * @param socket - The package passes the socket that opens.
    */
   opened(socket: ClosableSocket): void {
-    if (this.mode <= SERVING) this.#sockets.add(socket)
+    if (this.mode === SERVING) this.#sockets.add(socket)
     else socket.end(WEBSOCKET_GOING_AWAY_CODE, WEBSOCKET_GOING_AWAY_REASON)
   }
 
@@ -127,6 +140,7 @@ export class Drain {
    * Every call returns the same promise.
    */
   start(mode: LeavingMode): Promise<void> {
+    this.permitsKeepAlive = false
     if (mode > this.mode) this.mode = mode
     const sockets = [...this.#sockets]
     for (const socket of sockets) socket.end(WEBSOCKET_GOING_AWAY_CODE, WEBSOCKET_GOING_AWAY_REASON)

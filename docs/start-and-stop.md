@@ -28,7 +28,11 @@ Set `closeAfterResponse: true` if your reverse proxy keeps idle upstream connect
 const server = await serve({ app, port: 3000, closeAfterResponse: true })
 ```
 
-The option defaults to `false`. For a streamed response, including a static file, the server sends the header before the first body byte. After the stream ends, the server accepts no further requests on that connection. The proxy can close it immediately, or uWebSockets.js will close it at its idle timeout.
+The option defaults to `false` and works on TCP ports, including HTTPS. With a Unix socket path, `serve()` rejects with `INVALID_SERVE_OPTIONS` because uWebSockets.js cannot identify a Unix socket across pipelined requests.
+
+If a client connects to two addresses on the same listener using the same source IP and port, the server handles those connections in the order that it accepted them.
+
+For a streamed response, including a static file, the server sends the header before the first body byte. After the stream ends, the server accepts no further requests on that connection. The proxy can close it immediately, or uWebSockets.js will close it at its idle timeout.
 
 The server can also delay closing the socket when a response prohibits a content length or the client is sending a request body. This gives the client time to read the reply. A successful WebSocket upgrade keeps the connection open for messages.
 

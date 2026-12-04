@@ -2,7 +2,7 @@ import type { HttpRequest, HttpResponse } from 'uWebSockets.js'
 import { runChain } from '../chain.js'
 import type { CompiledApp, CompiledRoute } from '../compile.js'
 import { type Context, createContext } from '../context.js'
-import { Exchange } from '../exchange/index.js'
+import type { Exchange } from '../exchange/index.js'
 import type { CopiedRequest } from '../request.js'
 import { type DecodedChain, decodeChain, type RequestChain, resolveChain } from '../resolve.js'
 import { attachBody } from './body.js'
@@ -70,6 +70,7 @@ function warnMissedRoute(app: CompiledApp, method: string, path: string): void {
  * @internal
  */
 export function routeHandler(app: CompiledApp, route: CompiledRoute, method: string, drain: Drain): NativeHandler {
+  const Exchange = drain.RequestExchange
   const count = route.parameterNames.length
   const base: RequestChain = {
     layers: route.layers,
@@ -151,6 +152,7 @@ function answerFallback(app: CompiledApp, res: HttpResponse, req: HttpRequest, e
  * @internal
  */
 export function fallbackHandler(app: CompiledApp, drain: Drain): NativeHandler {
+  const Exchange = drain.RequestExchange
   return (res, req) => {
     const exchange = new Exchange(app.runtime, drain)
     const ended =

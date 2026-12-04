@@ -58,7 +58,8 @@ export interface ServeOptions {
   /**
    * Set this to `true` when a reverse proxy can reuse an idle connection after the server starts
    * closing it. The server sends `Connection: close` with each HTTP reply. By default, clients
-   * can reuse the connection. WebSocket connections stay open after the upgrade.
+   * can reuse the connection. WebSocket connections stay open after the upgrade. Pass a TCP port
+   * with this option because uWebSockets.js cannot identify a Unix socket across pipelined requests.
    */
   closeAfterResponse?: boolean
   /**
@@ -187,6 +188,11 @@ function checkedAddress(options: ServeOptions, threads: number): ListenAddress {
     if (typeof path !== 'string' || path === '') throw invalid('Set path to the file path of a Unix socket.')
     if (port !== undefined || host !== undefined) throw invalid('Pass either a Unix socket path or a port and a host.')
     if (threads > 0) throw invalid('Leave out threads when the server listens on a Unix socket path.')
+    if (options.closeAfterResponse === true) {
+      throw invalid(
+        'Use a TCP port with closeAfterResponse because uWebSockets.js cannot identify a Unix socket across pipelined requests.',
+      )
+    }
     if (reusePort !== undefined) throw invalid('Leave out reusePort when the server listens on a Unix socket path.')
     return {
       port: undefined,

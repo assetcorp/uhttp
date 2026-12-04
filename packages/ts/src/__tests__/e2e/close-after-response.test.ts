@@ -1,16 +1,61 @@
 import { describe, expect, it } from 'vitest'
-import { createApp, serve } from '../../index.js'
+import { createApp, type Server, serve } from '../../index.js'
 import { bodyApp } from '../helpers/apps.js'
 import { certificateDirectory, writeCertificate } from '../helpers/certificates.js'
 import { requestHead, requestWithBody, send } from '../helpers/http-client.js'
 import { tooLarge } from '../helpers/replies.js'
-import { track } from '../helpers/server.js'
+import { memoryLogger, track } from '../helpers/server.js'
 import { openTlsConnection } from '../helpers/tls-client.js'
 import { openSocket } from '../helpers/websocket.js'
 
 const listener = { host: '127.0.0.1', port: 0, closeAfterResponse: true }
 
 describe('a server that closes after each response', () => {
+  it('delivers the first reply when a client pipelines two requests', async () => {
+    let calls = 0
+    const app = createApp().get('/page', c => {
+      calls++
+      const bytes = Buffer.from('page')
+      queueMicrotask(() => bytes.fill(0))
+      return c.bytes(bytes)
+    })
+    const server = track(await serve({ app, ...listener }))
+    const request = requestHead('GET', '/page')
+    const { response, connection } = await send(server.port, request + request)
+    expect(response.body.toString()).toBe('page')
+    expect(response.headers.get('connection')).toEqual(['close'])
+    expect(await connection.finish()).toBe('closed')
+    expect(calls).toBe(1)
+  })
+
+  it('settles the final stream write when a close listener throws', async () => {
+    const { logger, entries } = memoryLogger()
+    const written = Promise.withResolvers<boolean>()
+    const failure = new Error('The close listener failed.')
+    let closed = false
+    const app = createApp({ logger }).get('/page', c =>
+      c.stream(
+        async stream => {
+          stream.onClose(() => {
+            throw failure
+          })
+          stream.onClose(() => {
+            closed = stream.closed
+          })
+          written.resolve(await stream.write('page'))
+        },
+        { length: 4 },
+      ),
+    )
+    const server = track(await serve({ app, ...listener }))
+    const { response, connection } = await send(server.port, requestHead('GET', '/page'))
+    expect(response.body.toString()).toBe('page')
+    expect(await written.promise).toBe(true)
+    expect(closed).toBe(true)
+    expect(entries.some(entry => entry.details.err === failure)).toBe(true)
+    connection.destroy()
+  })
+
   it('finishes a GET, a HEAD, a POST, and a refused upload before closing each connection', async () => {
     const app = bodyApp([], 4)
     const server = track(await serve({ app, ...listener }))
@@ -62,6 +107,42 @@ describe('a server that closes after each response', () => {
     expect(response.headers.get('connection')).toEqual(['close'])
     expect(await http.waitForClose()).toBe('closed')
   })
+
+  it('refuses another request after a stream from a retiring TLS listener', async () => {
+    const release = Promise.withResolvers<void>()
+    const listening = Promise.withResolvers<Server>()
+    const app = createApp()
+      .get('/download', c =>
+        c.stream(async stream => {
+          await stream.write('first')
+          await release.promise
+          await stream.write('last')
+        }),
+      )
+      .get('/renew', async c => {
+        await (await listening.promise).reload()
+        return c.stream(async stream => {
+          await stream.write('renewed')
+        })
+      })
+    const tls = writeCertificate(certificateDirectory(), 'default', 'api.test')
+    const server = await serve({ app, ...listener, tls })
+    listening.resolve(server)
+    const { port } = track(server)
+    const download = (await openTlsConnection(port, 'api.test')).http
+    try {
+      await download.write(requestHead('GET', '/download'))
+      await download.chunkedUntil('first')
+      const { http } = await openTlsConnection(port, 'api.test')
+      const response = await http.exchange(requestHead('GET', '/renew'))
+      expect(response.body.toString()).toBe('renewed')
+      expect(response.headers.get('connection')).toEqual(['close'])
+      await http.write(requestHead('GET', '/download'))
+      expect(await http.waitForClose(20_000)).not.toBe('open')
+    } finally {
+      release.resolve()
+    }
+  }, 25_000)
 
   it('serves no second request after either a chunked stream or a fixed-length stream', async () => {
     const received: string[] = []

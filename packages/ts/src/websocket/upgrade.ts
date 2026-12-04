@@ -4,7 +4,7 @@ import type { CompiledApp, CompiledWebSocket } from '../compile.js'
 import { SWITCHING_PROTOCOLS_STATUS, UPGRADE_REPLY_HEADER_NAMES } from '../constants.js'
 import { type Context, contextValues, createContext } from '../context.js'
 import { startDeadline } from '../deadline.js'
-import { Exchange } from '../exchange/index.js'
+import type { Exchange } from '../exchange/index.js'
 import { headerBytes } from '../headers.js'
 import { attachBody } from '../native/body.js'
 import { closeConnection, watchAbort } from '../native/close.js'
@@ -62,7 +62,7 @@ function finish(upgrade: Upgrade): boolean {
   if (reply === undefined) return false
   try {
     if (reply.status !== SWITCHING_PROTOCOLS_STATUS) return writeReply(res, exchange, context, reply)
-    if (upgrade.drain.mode > SERVING) {
+    if (upgrade.drain.mode !== SERVING) {
       const refusal = serverClosingReply()
       exchange.assign(refusal)
       return writeReply(res, exchange, context, refusal)
@@ -127,6 +127,7 @@ function respond(upgrade: Upgrade, request: CopiedRequest, chain: RequestChain):
  * @internal
  */
 export function upgradeHandler(app: CompiledApp, socket: CompiledWebSocket, hub: Hub, drain: Drain): UpgradeHandler {
+  const Exchange = drain.RequestExchange
   const route = socket.upgrade
   const count = route.parameterNames.length
   const base: RequestChain = {
@@ -170,7 +171,7 @@ export function upgradeHandler(app: CompiledApp, socket: CompiledWebSocket, hub:
   return (res, req, socketContext) => {
     const exchange = new Exchange(app.runtime, drain)
     const ended =
-      drain.mode <= SERVING ? answer(res, req, socketContext, exchange) : answerWhileClosing(res, req, exchange)
+      drain.mode === SERVING ? answer(res, req, socketContext, exchange) : answerWhileClosing(res, req, exchange)
     if (!ended) watchAbort(res, exchange)
   }
 }
