@@ -43,12 +43,28 @@ runs:
       shell: bash
       run: pnpm nx run uhttp:build
 
-    - name: Check that the selected commit is the tip of main
-      if: inputs.dry-run == 'false'
+    - name: Verify the release commit
+      if: inputs.dry-run == 'false' || github.ref_type == 'tag'
       shell: bash
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+        DIST_TAG: ${{ inputs.dist-tag }}
       run: |
         git fetch origin main
-        if [[ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]]; then
+        if [[ "$GITHUB_REF_TYPE" == 'tag' ]]; then
+          if [[ "$DIST_TAG" != 'latest' || "$GITHUB_REF" != "refs/tags/uhttp@v$VERSION" ]] ||
+             ! git merge-base --is-ancestor HEAD FETCH_HEAD ||
+             [[ "$(git show FETCH_HEAD:packages/ts/package.json | jq -er .version)" != "$VERSION" ]] ||
+             [[ "$(jq -er .version packages/ts/package.json)" != "$VERSION" ]]; then
+            echo "::error::Select the stable release tag for the current package version on main."
+            exit 1
+          fi
+          git fetch origin "$GITHUB_REF"
+          if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::The remote release tag has changed since dispatch."
+            exit 1
+          fi
+        elif [[ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]]; then
           echo "::error::Dispatch the release from the current tip of main."
           exit 1
         fi

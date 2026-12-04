@@ -72,9 +72,13 @@ On [`BENCHMARKS.md`](BENCHMARKS.md), you can compare uhttp with uWebSockets.js a
 
 ## Release to npm
 
+In the settings for `@delali/uhttp` on npmjs.com, configure the GitHub Actions trusted publisher for `assetcorp/uhttp` with the workflow filename `publish.yml` and the environment `npm`. Allow only `npm stage publish`.
+
 Dispatch the Publish workflow from `main`. For a stable release, select `latest` and enter `patch`, `minor`, `major`, or an exact stable version. For a prerelease, select `next` and enter an exact prerelease version such as `1.2.3-rc.1`. A push to `main` does not start a release.
 
 The workflow defaults to a dry run. Check the version and the `npm stage publish` command in the log, then dispatch again with the dry run switched off. For a stable version, the workflow creates the release commit, tag, and GitHub release. For either dist-tag, npm makes the package available only after a maintainer approves the staged version on npmjs.com with two-factor authentication.
+
+If staging fails after GitHub has created a stable release, check the staged versions on npmjs.com first. If the version is missing, dispatch from its release tag with the exact version and `latest`. For example, `gh workflow run publish.yml --ref uhttp@v1.2.3 -f version=1.2.3 -f dist-tag=latest -f dry-run=true` previews that retry. The workflow builds the tagged commit even if later changes have reached `main`, provided that `main` has the same package version.
 
 ## Licence
 

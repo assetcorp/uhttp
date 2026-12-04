@@ -172,7 +172,9 @@ jobs:
   release:
     name: Stage the npm release
     needs: [lint, typecheck, build, test]
-    if: ${{ !inputs.dry-run && github.ref == 'refs/heads/main' }}
+    if: >-
+      ${{ !inputs.dry-run && (github.ref == 'refs/heads/main' ||
+      (inputs.dist-tag == 'latest' && github.ref == format('refs/tags/uhttp@v{0}', inputs.version))) }}
     runs-on: ubuntu-latest
     environment: npm
     permissions:

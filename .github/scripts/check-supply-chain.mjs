@@ -141,7 +141,8 @@ const findWorkflowActions = content => {
 const checkWorkflows = () => {
   const failures = []
 
-  for (const file of listFiles(WORKFLOW_DIR, /\.(ya?ml)$/)) {
+  const files = [...listFiles(WORKFLOW_DIR, /\.ya?ml$/), ...listFiles('.github/actions', /\/action\.ya?ml$/)]
+  for (const file of files) {
     const content = readFileSync(file, 'utf8')
 
     if (hasPullRequestTargetTrigger(content)) {
