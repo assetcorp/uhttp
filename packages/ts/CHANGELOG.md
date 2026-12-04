@@ -1,3 +1,18 @@
+## 0.1.3 (2026-12-04)
+
+### 🚀 Features
+
+- **server:** close HTTP connections after each response on request ([1475b79](https://github.com/assetcorp/uhttp/commit/1475b79))
+
+### 🩹 Fixes
+
+- **server:** deliver the first reply before retiring the connection ([e21585b](https://github.com/assetcorp/uhttp/commit/e21585b))
+- **deps:** update vulnerable tooling and group security fixes ([1cc5a40](https://github.com/assetcorp/uhttp/commit/1cc5a40))
+
+### ❤️ Thank You
+
+- assetcorp @assetcorp
+
 ## 0.1.2 (2026-11-05)
 
 ### 🚀 Features
