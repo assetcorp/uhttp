@@ -70,6 +70,12 @@ On [`BENCHMARKS.md`](BENCHMARKS.md), you can compare uhttp with uWebSockets.js a
 - For a bug, open an issue with the bug template so that the report includes the version, the Node.js version, and a reproduction.
 - For a larger change, open an issue to discuss the design before you write the code.
 
+## Release to npm
+
+Dispatch the Publish workflow from `main`. For a stable release, select `latest` and enter `patch`, `minor`, `major`, or an exact stable version. For a prerelease, select `next` and enter an exact prerelease version such as `1.2.3-rc.1`. A push to `main` does not start a release.
+
+The workflow defaults to a dry run. Check the version and the `npm stage publish` command in the log, then dispatch again with the dry run switched off. For a stable version, the workflow creates the release commit, tag, and GitHub release. For either dist-tag, npm makes the package available only after a maintainer approves the staged version on npmjs.com with two-factor authentication.
+
 ## Licence
 
 By contributing, you agree that your contribution falls under the MIT licence that covers the project.
