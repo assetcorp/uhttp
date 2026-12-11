@@ -85,7 +85,7 @@ runs:
           args+=(--dry-run)
         else
           if [[ -z "$GH_TOKEN" ]]; then
-            echo "::error::Set RELEASE_PAT before dispatching a stable release."
+            echo "::error::Set RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY before dispatching a stable release."
             exit 1
           fi
           gh auth setup-git
