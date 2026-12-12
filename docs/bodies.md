@@ -94,7 +94,7 @@ app.put('/blobs/:id', { maxBodyBytes: 512 * 1024 * 1024 }, async c => {
 })
 ```
 
-Once the package holds 64 KiB of the body that your code hasn't read, it pauses the uWebSockets.js socket until your code reads enough to bring that figure below 64 KiB. uWebSockets.js clears its 10-second idle timer while the package keeps a socket paused, so the package closes the connection itself once the socket stays paused for 10 seconds.
+Once the package holds 64 KiB of unread data, it pauses the socket until your code brings the queue below 64 KiB. uWebSockets.js can deliver more chunks before the pause takes effect. During a pause, the package closes the connection if your code goes 10 seconds without reading a chunk.
 
 Because uWebSockets.js also stops writing to a paused socket, the package stops pausing the socket once a streamed reply starts, so it can then hold up to the body limit of the route in bytes that your code hasn't read.
 

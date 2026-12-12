@@ -56,6 +56,6 @@ Past any of these limits, uhttp answers 413 with `PAYLOAD_TOO_LARGE` and closes 
 
 When the client disconnects, an upload passes a limit, the body is malformed, a destination fails, or the handler passes its time limit, uhttp destroys every destination of the request and rejects `multipart()` with the error. It deletes each file that `fs.createWriteStream()` opened by path, and it calls `discard` for a destination that has one, so every file left on disk comes from an upload that succeeded. After `multipart()` resolves, uhttp leaves the files in place.
 
-While a destination has a full buffer, uhttp pauses the socket, so TCP flow control slows the client down. uhttp closes a connection whose socket stays paused for 10 seconds.
+When the parser falls behind, uhttp pauses the socket so that TCP flow control can slow the client down. During a pause, uhttp closes the connection if the parser goes 10 seconds without reading a chunk of the body.
 
 uWebSockets.js closes a connection, without a reply, when a body arrives at less than 16 KiB a second for about 10 seconds. When clients upload over slow networks, put a proxy in front that reads the whole body before it forwards the request, as [serving.md](serving.md) describes.
