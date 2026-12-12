@@ -94,9 +94,9 @@ function tooLarge(limit: number): UhttpError {
 /**
  * The package queues the chunks of one request body in this reader. The reader counts the bytes as
  * the source delivers them, and it pauses the source once it holds
- * {@link BODY_HIGH_WATER_MARK_BYTES} bytes that the handler hasn't read. When the source stays paused
- * for {@link BODY_PAUSE_TIMEOUT_MS} milliseconds, the reader closes the connection, because
- * uWebSockets.js clears its idle timer during a pause.
+ * {@link BODY_HIGH_WATER_MARK_BYTES} bytes that the handler hasn't read. During a pause, the reader
+ * closes the connection if the handler goes {@link BODY_PAUSE_TIMEOUT_MS} milliseconds without
+ * reading a chunk.
  *
  * @internal
  */
@@ -186,7 +186,10 @@ export class BodyReader implements BodyState {
     const chunk = this.#queue.shift()
     if (chunk !== undefined) {
       this.#queuedBytes -= chunk.byteLength
-      if (this.#paused && this.#queuedBytes < BODY_HIGH_WATER_MARK_BYTES) this.#resume()
+      if (this.#paused) {
+        if (this.#queuedBytes < BODY_HIGH_WATER_MARK_BYTES) this.#resume()
+        else this.#pauseTimer?.refresh()
+      }
       return Promise.resolve(chunk)
     }
     if (this.#ended) return Promise.resolve(undefined)
@@ -279,9 +282,10 @@ export class BodyReader implements BodyState {
   }
 
   #pause(): void {
-    if (this.#paused || this.#flowing) return
-    this.#paused = true
+    if (this.#flowing) return
     this.#source.pause()
+    if (this.#paused) return
+    this.#paused = true
     this.#pauseTimer = setTimeout(() => {
       this.#pauseTimer = undefined
       this.#source.close()

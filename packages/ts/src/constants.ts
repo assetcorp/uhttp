@@ -155,14 +155,14 @@ export const DEFAULT_MAX_BODY_BYTES = 1_048_576
 export const BODY_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH']
 
 /**
- * The package pauses the socket once it holds this many bytes of the body that your code hasn't
- * read, so that it holds no more than this figure and one more chunk in memory for a slow reader.
+ * The package pauses the socket once it holds this many unread bytes. The current socket read
+ * can deliver more chunks before the pause takes effect.
  */
 export const BODY_HIGH_WATER_MARK_BYTES = 65_536
 
 /**
- * uWebSockets.js clears its 10-second idle timer while the package keeps a socket paused, so the
- * package closes the connection itself once the socket stays paused for this many milliseconds.
+ * During a pause, the package closes the connection if the handler goes this many milliseconds
+ * without reading a chunk of the body.
  */
 export const BODY_PAUSE_TIMEOUT_MS = 10_000
 
