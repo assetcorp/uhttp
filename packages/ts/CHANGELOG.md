@@ -1,3 +1,13 @@
+## 0.1.4 (2026-12-12)
+
+### 🩹 Fixes
+
+- **body:** keep uploads open while the handler reads queued chunks ([745841a](https://github.com/assetcorp/uhttp/commit/745841a))
+
+### ❤️ Thank You
+
+- assetcorp @assetcorp
+
 ## 0.1.3 (2026-12-04)
 
 ### 🚀 Features
