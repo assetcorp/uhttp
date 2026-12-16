@@ -30,32 +30,33 @@ import { serveStatic } from '@delali/uhttp/static'
 import { trustedProxies } from '@delali/uhttp/trusted-proxies'
 
 const COOKIE_KEY_MIN_LENGTH = 32
-const cookieKey = process.env.COOKIE_KEY
-if (cookieKey === undefined || cookieKey.length < COOKIE_KEY_MIN_LENGTH) {
-  throw new Error(`Set COOKIE_KEY to at least ${COOKIE_KEY_MIN_LENGTH} random characters.`)
-}
-
 const SHOP_ORIGIN = 'https://shop.example.com'
-mkdirSync('./public', { recursive: true })
 
-const app = createApp({ logger: console })
-  .use(trustedProxies({ trust: ['127.0.0.1'] }))
-  .use(requestId())
-  .use(accessLog())
-  .use(secureHeaders({ preset: 'api' }))
-  .use(cors({ origin: [SHOP_ORIGIN], credentials: true }))
-  .use(csrf({ origin: [SHOP_ORIGIN] }))
-  .use(rateLimit({ limit: 100, windowMs: 60_000 }))
-  .use(cookies({ keys: [cookieKey] }))
-  .use(compression())
-  .use(serveStatic({ root: './public', prefix: '/assets' }))
-  .post('/sessions', c => {
-    setSignedCookie(c, 'session', 'acc_1', { maxAge: 7 * 24 * 60 * 60 })
-    return c.json({ signedIn: true }, 201)
-  })
-  .get('/me', c => c.json({ account: getSignedCookie(c, 'session') ?? null }))
+export async function serveShop(cookieKey: string) {
+  if (cookieKey.length < COOKIE_KEY_MIN_LENGTH) {
+    throw new Error(`The cookie key needs at least ${COOKIE_KEY_MIN_LENGTH} characters.`)
+  }
+  mkdirSync('./public', { recursive: true })
 
-await serve({ app, port: 3000, host: '127.0.0.1' })
+  const app = createApp({ logger: console })
+    .use(trustedProxies({ trust: ['127.0.0.1'] }))
+    .use(requestId())
+    .use(accessLog())
+    .use(secureHeaders({ preset: 'api' }))
+    .use(cors({ origin: [SHOP_ORIGIN], credentials: true }))
+    .use(csrf({ origin: [SHOP_ORIGIN] }))
+    .use(rateLimit({ limit: 100, windowMs: 60_000 }))
+    .use(cookies({ keys: [cookieKey] }))
+    .use(compression())
+    .use(serveStatic({ root: './public', prefix: '/assets' }))
+    .post('/sessions', c => {
+      setSignedCookie(c, 'session', 'acc_1', { maxAge: 7 * 24 * 60 * 60 })
+      return c.json({ signedIn: true }, 201)
+    })
+    .get('/me', c => c.json({ account: getSignedCookie(c, 'session') ?? null }))
+
+  return serve({ app, port: 3000, host: '127.0.0.1' })
+}
 ```
 
 ## What to know about each one
