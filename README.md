@@ -59,13 +59,13 @@ The author of uWebSockets.js builds its binaries for Linux with glibc, for macOS
 
 ## Add uhttp with a coding agent
 
-The [uhttp skill](skills/uhttp/) tells a coding agent on which systems uWebSockets.js loads, in which order to install the two packages, and which parts of a request each route has to declare before its code reads them. It also guides the agent through moving an app from another Node.js framework to uhttp. Install the skill into the coding agents on your machine with the skills CLI:
+With the [uhttp skill](skills/uhttp/), a coding agent learns on which systems uWebSockets.js loads, on which two packages a uhttp app depends, and which parts of a request each route has to declare before its code reads them. The skill also holds the steps for moving an app from another Node.js framework to uhttp. Install the skill into the coding agents on your machine with the skills CLI:
 
 ```bash
 npx skills add assetcorp/uhttp
 ```
 
-The skill has the agent read the uhttp version that your project installs, and it sends the agent to the types and the documentation of that version.
+Following the skill, the agent reads the types and the documentation of the uhttp version in your project, so that the code that it writes matches that release.
 
 ## Quick start
 

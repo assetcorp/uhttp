@@ -1,6 +1,6 @@
 # Worker threads
 
-With the `threads` option, `serve()` starts that many worker threads behind one port. The main thread accepts each connection and passes it to a worker, and each worker imports the app module and builds a separate app from its default export, which is an app or a function that returns an app or a promise of one.
+With the `threads` option, `serve()` starts that many worker threads behind one port. The main thread accepts each connection and passes it to a worker. Each worker imports the app module and builds a separate app from its default export, which is an app or a function that returns an app or a promise of one.
 
 `server.ts` starts one worker for each CPU core:
 
@@ -27,7 +27,7 @@ import { createApp } from '@delali/uhttp'
 export default () => createApp({ logger: console }).get('/hello', c => c.text(`Hello from worker ${threadId}.`))
 ```
 
-- Pass the URL of a module that Node.js can import as it executes: `./app.ts` when Node.js executes the TypeScript files, as `node server.ts` does on Node.js 24, or `./app.js` beside the compiled server when the project compiles TypeScript first.
+- Pass the URL of a module that Node.js can import as it executes, which is `./app.ts` when Node.js loads the TypeScript files directly, as Node.js 24 does, or `./app.js` beside the compiled server when a build compiles the TypeScript first.
 - `serve()` rejects with `INVALID_SERVE_OPTIONS` when you pass `threads` together with an app object or a Unix socket `path`, and with `APP_START_FAILED` when the module throws or exports no app. The `cause` of that error holds the error of the worker.
 - Each worker has separate memory, so a `Map` that one worker fills stays empty on the others. Keep sessions, caches that every worker must agree on, and counters in a database or in a store such as Redis.
 - The built-in store of `rateLimit()` shares its counts between workers, as long as every worker builds the same rate limiters in the same order when it loads the module.
@@ -36,7 +36,7 @@ export default () => createApp({ logger: console }).get('/hello', c => c.text(`H
 
 ## Crashes and hangs
 
-Start the server under a process manager that restarts it, such as systemd or Kubernetes, because uhttp ends the process in the cases below.
+uhttp ends the process in the cases below, so a process manager, such as systemd or Kubernetes, has to restart the process.
 
 - When a worker crashes, the main thread logs 'A worker thread crashed.' and starts a replacement after 1 second, doubling that delay after each failed replacement up to 1 minute. While no worker serves, the main thread answers each request with a 503.
 - The process exits with code 1 when workers crash `crashLimit` times within `crashWindowMs`, which is 5 crashes within 10 seconds by default, and when a crash leaves no worker, as every crash does with `threads: 1`.

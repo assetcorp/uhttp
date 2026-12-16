@@ -2,22 +2,22 @@
 
 ## Steps
 
-1. Record the status, the headers, and the body that the old app returns for each route, with curl or the test client of the old framework, and keep those responses to compare.
-2. Make the project an ES module, have the user install uWebSockets.js, and install uhttp, as step 2 of [SKILL.md](../SKILL.md) shows.
+1. Record the status, the headers, and the body that the old app returns for each route, such as through the test client of the old framework, so that you can compare each response later.
+2. Confirm that the app meets the requirements in steps 1 and 2 of [SKILL.md](../SKILL.md), which cover the systems on which uWebSockets.js loads, the peer dependency on uWebSockets.js, and the ES module entry points of uhttp.
 3. Port the routes one file at a time with the tables below. Declare every request header, the client address, and the body of each GET or DELETE route that reads one.
 4. Replace each plugin or middleware package with the uhttp middleware in [middleware.md](middleware.md).
 5. Replace the call that starts the old server with `serve()` and a handler for `SIGTERM`, as [serving.md](serving.md) shows.
-6. Port the tests to `app.request()`, and remove the old framework once every test passes.
-7. Send the recorded requests to the new server, and compare each response with the one that the old app returned.
+6. Port the tests to `app.request()`, until every test passes and no file imports the old framework.
+7. The move is complete when the new server answers each recorded request over a real connection with the status, the headers, and the body that the old app returned.
 
 ## Behaviour that changes in every move
 
-- The router of uhttp matches each path exactly and with its case. Express 5 matches `/users/` and `/Users` to a route on `/users` by default, so add a route or a redirect for each spelling that clients use.
-- A path holds static segments and `:name` parameters alone, so a route method throws `INVALID_ROUTE` for a wildcard, a regular expression, or an optional parameter. Replace a catch-all route with the `notFound` option of `createApp()`, and a route with an optional parameter with two routes.
+- The router of uhttp matches each path exactly and with its case. However, Express 5 matches `/users/` and `/Users` to a route on `/users` by default, so add a route or a redirect for each spelling that clients use.
+- A path holds static segments and `:name` parameters alone, so a route method throws `INVALID_ROUTE` for a wildcard, a regular expression, or an optional parameter. Replace a catch-all route with the `notFound` option of `createApp()`. Replace a route with an optional parameter with two routes.
 - uhttp answers an error with `{ "error": { "code", "message" } }`, while Fastify answers with `{ "statusCode", "error", "message" }` and Express answers with an HTML page. Pass `notFound` and `onError` to `createApp()` to keep the shape that the existing clients parse, as [routes.md](routes.md) shows.
 - uhttp accepts a body of up to 1 MiB on each route, while `express.json()` accepts 100 KiB by default. Set `maxBodyBytes` to the limit of the old app.
 - uhttp parses no body before the handler, so each handler reads its body with `await c.req.body.json()` or another parser.
-- Without `host`, uhttp listens on every interface, as Express does, while Fastify listens on `127.0.0.1` by default.
+- Without `host`, uhttp listens on every interface, as Express does, while Fastify listens on the addresses of `localhost` by default.
 
 ## A route from Express
 
@@ -98,7 +98,7 @@ await serve({ app, port: 3000 })
 | `@fastify/multipart` and `@fastify/websocket` | `c.req.body.multipart()` and `app.ws()` |
 | `fastify.log` | The pino logger that you pass to `createApp()` |
 | `fastify.inject({ method, url })` | `app.request(url, { method })` |
-| `fastify.listen({ port })` | `serve({ app, port, host: '127.0.0.1' })`, which keeps the default address of Fastify |
+| `fastify.listen({ port })` | `serve({ app, port, host: '127.0.0.1' })`, which accepts connections from the same machine alone, as the `localhost` default of Fastify does |
 
 ## From Hono
 
@@ -123,4 +123,4 @@ await serve({ app, port: 3000 })
 | `serve({ fetch: app.fetch, port })` from `@hono/node-server` | `serve({ app, port })` |
 | `app.request('/users')` | `app.request('/users')` |
 
-uhttp has no typed client like the `hc` client of Hono, so a frontend that calls the app through `hc` moves to `fetch`.
+uhttp has no typed client like the `hc` client of Hono, so port a frontend that calls the app through `hc` to `fetch`.
