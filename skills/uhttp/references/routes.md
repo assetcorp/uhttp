@@ -140,7 +140,7 @@ await serve({ app, port: 3000 })
 
 ## Errors
 
-When a handler throws `new UhttpError(code, message)` with a code from `ErrorCode` in the installed `errors.d.ts`, such as `NOT_FOUND`, uhttp answers with the status of that code and `{ "error": { "code", "message" } }`. For a status without a code, such as 409, return `c.json(body, 409)`. For every error that maps to 500, including an error that is not a `UhttpError`, uhttp sends the code `INTERNAL_ERROR` with the message 'The request failed.', while it passes the error itself to the logger.
+When a handler throws `new UhttpError(code, message)` with a code from `ErrorCode` in `errors.d.ts`, such as `NOT_FOUND`, uhttp answers with the status of that code and `{ "error": { "code", "message" } }`. For a status without a code, such as 409, return `c.json(body, 409)`. For every error that maps to 500, including an error that is not a `UhttpError`, uhttp sends the code `INTERNAL_ERROR` with the message 'The request failed.', while it passes the error itself to the logger.
 
 Pass `notFound` and `onError` to `createApp()` to send another shape, such as the error shape that the existing clients of an app parse:
 
