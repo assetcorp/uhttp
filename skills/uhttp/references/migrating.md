@@ -3,7 +3,7 @@
 ## Steps
 
 1. Record the status, the headers, and the body that the old app returns for each route, with curl or the test client of the old framework, and keep those responses to compare.
-2. Make the project an ES module, and install uWebSockets.js and uhttp, as step 2 of [SKILL.md](../SKILL.md) shows.
+2. Make the project an ES module, have the user install uWebSockets.js, and install uhttp, as step 2 of [SKILL.md](../SKILL.md) shows.
 3. Port the routes one file at a time with the tables below. Declare every request header, the client address, and the body of each GET or DELETE route that reads one.
 4. Replace each plugin or middleware package with the uhttp middleware in [middleware.md](middleware.md).
 5. Replace the call that starts the old server with `serve()` and a handler for `SIGTERM`, as [serving.md](serving.md) shows.

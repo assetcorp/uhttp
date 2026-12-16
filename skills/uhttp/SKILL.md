@@ -12,7 +12,7 @@ Copy this checklist and tick each item as you finish it:
 
 ```text
 - [ ] 1. Check the runtime
-- [ ] 2. Install uWebSockets.js, then uhttp
+- [ ] 2. Have the user install uWebSockets.js, then install uhttp
 - [ ] 3. Find the installed version and its API
 - [ ] 4. Build what the user asked for
 - [ ] 5. Verify and report
@@ -33,41 +33,26 @@ On Linux, the second command prints the glibc version, or `undefined` on a syste
 
 When the app has to serve from a runtime other than Node.js, from a system that fails these checks, or from a platform that calls a function for each request and gives the app no port to listen on, tell the user that uhttp can't serve there, and install nothing.
 
-## 2. Install uWebSockets.js, then uhttp
+## 2. Have the user install uWebSockets.js, then install uhttp
 
 When `package.json` lists both `uWebSockets.js` and `@delali/uhttp`, move on to step 3.
 
 uhttp has ES module entry points alone. In a CommonJS project, set `"type": "module"` in `package.json`, and set `moduleResolution` to `nodenext`, `node16`, or `bundler` in `tsconfig.json`.
 
-uWebSockets.js is a peer dependency of uhttp, and its author publishes it on GitHub alone. Install it from its GitHub tag first and `@delali/uhttp` second, because pnpm, npm, and Bun fail in the other order, as the gotchas below describe. With pnpm:
+uWebSockets.js is a peer dependency of uhttp, and its author publishes it on GitHub alone. Ask the user to install it from its GitHub tag with the command for the project's package manager, and wait until they confirm the install:
 
-```bash
-pnpm add -E uWebSockets.js@github:uNetworking/uWebSockets.js#v20.71.0
-pnpm add -E @delali/uhttp
-```
+| Package manager | Command for the user |
+| --- | --- |
+| pnpm | `pnpm add -E uWebSockets.js@github:uNetworking/uWebSockets.js#v20.71.0` |
+| npm | `npm install --save-exact --allow-git=root uWebSockets.js@github:uNetworking/uWebSockets.js#v20.71.0` |
+| Yarn | `yarn add --exact uWebSockets.js@github:uNetworking/uWebSockets.js#v20.71.0` |
+| Bun | `bun add --exact uWebSockets.js@github:uNetworking/uWebSockets.js#v20.71.0` |
 
-With npm, pass `--allow-git=root`, which npm 12 needs for a dependency from GitHub and npm 11 accepts:
+npm 12 needs `--allow-git=root` for a dependency from GitHub, and npm 11 accepts it. Yarn 4.14.0 and later install a dependency from GitHub only when its repository is on the `approvedGitRepositories` list in `.yarnrc.yml`, so tell a Yarn user to add `https://github.com/uNetworking/uWebSockets.js.git` to that list first and to keep the entries that it already holds.
 
-```bash
-npm install --save-exact --allow-git=root uWebSockets.js@github:uNetworking/uWebSockets.js#v20.71.0
-npm install --save-exact @delali/uhttp
-```
-
-Yarn 4.14.0 and later install a dependency from GitHub only when its repository is on the `approvedGitRepositories` list in `.yarnrc.yml`. Ask the user to add `https://github.com/uNetworking/uWebSockets.js.git` to that list and to keep the entries that it already holds, because Yarn trusts only the Git repositories on that list. Then install:
-
-```bash
-yarn add --exact uWebSockets.js@github:uNetworking/uWebSockets.js#v20.71.0
-yarn add --exact @delali/uhttp
-```
+Once uWebSockets.js is in `package.json`, install `@delali/uhttp` at an exact version, such as `pnpm add -E @delali/uhttp`, `npm install --save-exact @delali/uhttp`, `yarn add --exact @delali/uhttp`, or `bun add --exact @delali/uhttp`. uhttp goes in second, because pnpm, npm, and Bun fail in the other order, as the gotchas below describe.
 
 Under Plug'n'Play, the default linker of Yarn 4, the project has no `node_modules` folder, so start every script with `yarn node`, such as `yarn node server.js`.
-
-With Bun:
-
-```bash
-bun add --exact uWebSockets.js@github:uNetworking/uWebSockets.js#v20.71.0
-bun add --exact @delali/uhttp
-```
 
 Take uWebSockets.js from GitHub alone, because a publisher other than its author publishes the npm package `uwebsockets.js`, in lower case.
 
@@ -138,7 +123,7 @@ Read the reference file for each capability that the task needs:
 
 ## Gotchas
 
-- When `@delali/uhttp` goes in before uWebSockets.js, pnpm 10 and pnpm 11 fail with `ERR_PNPM_FETCH_404` on `https://registry.npmjs.org/uWebSockets.js`, Bun 1.4 fails with a 404 on the same address, and npm 11 fails with a 404 for `uWebSockets.js@>=20.70.0 <21`, because each of them tries to fetch the missing peer from the npm registry. Install uWebSockets.js from GitHub first, as step 2 shows.
+- When `@delali/uhttp` goes in before uWebSockets.js, pnpm 10 and pnpm 11 fail with `ERR_PNPM_FETCH_404` on `https://registry.npmjs.org/uWebSockets.js`, Bun 1.4 fails with a 404 on the same address, and npm 11 fails with a 404 for `uWebSockets.js@>=20.70.0 <21`, because each of them tries to fetch the missing peer from the npm registry. uWebSockets.js has to go in from GitHub first, as step 2 shows.
 - `require('@delali/uhttp')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`. In TypeScript, an import of the package from a CommonJS file fails with TS1479, and an import under `moduleResolution` set to `node` fails with TS2307. Make the project an ES module, as step 2 says.
 - Without a logger, a 500 from an undeclared header leaves no trace beyond the reply `{"error":{"code":"INTERNAL_ERROR","message":"The request failed."}}`. Pass `logger: console` while you build, and read the code that it logs.
 - A handler that returns a reply without an `await` lets uhttp free the request at once. A task that such a handler starts without awaiting it then fails with `REQUEST_RELEASED` when it reads `c.req.query` for the first time, so read the query string before the handler returns and pass it to the task.
