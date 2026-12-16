@@ -29,12 +29,12 @@ import { secureHeaders } from '@delali/uhttp/secure-headers'
 import { serveStatic } from '@delali/uhttp/static'
 import { trustedProxies } from '@delali/uhttp/trusted-proxies'
 
-const COOKIE_KEY_MIN_LENGTH = 32
+const MINIMUM_COOKIE_SIGNING_LENGTH = 32
 const SHOP_ORIGIN = 'https://shop.example.com'
 
 export async function serveShop(cookieKey: string) {
-  if (cookieKey.length < COOKIE_KEY_MIN_LENGTH) {
-    throw new Error(`The cookie key needs at least ${COOKIE_KEY_MIN_LENGTH} characters.`)
+  if (cookieKey.length < MINIMUM_COOKIE_SIGNING_LENGTH) {
+    throw new Error('The cookie key needs at least 32 characters.')
   }
   mkdirSync('./public', { recursive: true })
 
