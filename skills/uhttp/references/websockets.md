@@ -1,6 +1,6 @@
 # WebSockets and pub/sub
 
-`app.ws(path, ...middleware, route)` adds a WebSocket route. uhttp sends the upgrade request through the middleware of the app, of each matching group, and of the route, as it does a GET, so a login check can refuse an upgrade with a reply. Every value that a middleware stores with `c.set()` during the upgrade becomes part of `socket.data`, and the type argument of `ws` gives that data its type.
+`app.ws(path, ...middleware, route)` adds a WebSocket route. uhttp sends the upgrade request through the middleware of the app, of each matching group, and of the route, as it does a GET, so a login check can refuse an upgrade with a reply. Every value that a middleware stores with `c.set()` during the upgrade becomes part of `socket.data`, whose type comes from the type argument of `ws`.
 
 ```ts
 import { createApp, type Middleware, serve } from '@delali/uhttp'
@@ -42,7 +42,7 @@ app.ws<{ member: Member; room: string }>('/rooms/:room', joinRoom, {
 await serve({ app, port: 3000 })
 ```
 
-Check the route from Node.js with the global `WebSocket`:
+A client on Node.js can connect with the global `WebSocket`, after which it receives the greeting that `open` sends:
 
 ```ts
 const socket = new WebSocket('ws://127.0.0.1:3000/rooms/support?token=token-support')
@@ -53,7 +53,7 @@ socket.close()
 
 ## Handlers and the socket
 
-- uhttp calls `open(socket)` once the socket opens, `message(socket, message)` for each message, `drain(socket)` when uWebSockets.js has sent part of the queued bytes, and `close(socket, code, reason)` once the socket closes. A text message arrives as a string, and a binary message as a `Uint8Array` that the handler can keep after an `await`.
+- uhttp calls `open(socket)` once the socket opens, `message(socket, message)` for each message, `drain(socket)` when uWebSockets.js has sent part of the queued bytes, and `close(socket, code, reason)` once the socket closes. The handler receives a text message as a string, while it receives a binary message as a `Uint8Array` that it can keep after an `await`.
 - When `open`, `message`, or `drain` throws or rejects, uhttp logs the error and closes the socket with the code 1011.
 - `socket.send(message)` returns 1 when uWebSockets.js sends the message at once, 0 when it queues the message, and 2 when it drops the message, because the queue holds more than `maxBackpressureBytes` or the socket is closed.
 - `socket.end(code, reason)` closes the socket with a close frame, with the code 1000 by default and a reason of up to 123 bytes.
@@ -61,7 +61,7 @@ socket.close()
 
 ## The origin check
 
-A page on another site can open a socket to the server from the browser of a signed-in user, and that browser then sends the cookies of the user with the upgrade. uhttp therefore answers 403 to an upgrade whose `Origin` fails the check of the route:
+A page on another site can open a socket to the server from the browser of a signed-in user, in which case the browser sends the cookies of that user with the upgrade. uhttp therefore answers 403 to an upgrade whose `Origin` fails the check of the route:
 
 | `origins` | uhttp accepts an upgrade from |
 | --- | --- |
@@ -72,11 +72,11 @@ A page on another site can open a socket to the server from the browser of a sig
 
 - List the origin of a dev server, such as `http://localhost:5173` for Vite, when the page and the server use different ports.
 - Use `'*'` only when every client signs in with a credential that its code adds, such as a token in the query string, because a cookie, the credentials of HTTP authentication, and a client certificate reach the server from any page under `'*'`.
-- uhttp accepts an upgrade without an `Origin` header under every check, because a browser always sends one, so check clients outside a browser with a login middleware.
+- uhttp accepts an upgrade without an `Origin` header under every check, because a browser always sends one. A client outside a browser therefore needs a login middleware to check it.
 
 ## Limits of a route
 
-uhttp checks each limit when you add the route, and it throws `INVALID_ROUTE` for a value outside its range:
+When you add the route, uhttp throws `INVALID_ROUTE` for any limit with a value outside its range:
 
 | Option | Default | What happens past the limit |
 | --- | --- | --- |
@@ -93,4 +93,5 @@ uhttp checks each limit when you add the route, and it throws `INVALID_ROUTE` fo
 - `app.publish()` drops every message that code publishes before `serve()` starts the app.
 - With [worker threads](threads.md), uhttp delivers each message to the subscribers on every worker. A message that one worker publishes while another worker is adding a new subscriber can miss that subscriber, so have a client that must receive every message fetch what it missed once it subscribes.
 - To reach the subscribers on other servers, pass `createApp()` a `pubsub` adapter with the methods `start(deliver)`, `subscribe(topic)`, `unsubscribe(topic)`, `publish(topic, payload)`, and `close()`, such as one on Redis. The adapter passes each payload unchanged to `deliver` on every other server. Take the details from the TSDoc of `PubSubAdapter` in the installed types.
-- `server.close()` closes every socket with the code 1001. A plain GET to a WebSocket path receives a 426, unless the app has a GET route on the same path.
+- `server.close()` closes every socket with the code 1001.
+- uhttp answers a plain GET to a WebSocket path with a 426, unless the app has a GET route on the same path.
