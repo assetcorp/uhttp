@@ -19,7 +19,7 @@ process.once('SIGINT', shutDown)
 - Without `host`, the server listens on every interface. Pass `host: '127.0.0.1'` behind a proxy on the same machine.
 - With `port: 0`, the operating system picks a free port, which `server.port` holds once `serve()` resolves. `serve()` rejects with `LISTEN_FAILED` when another server listens on the port, unless every server on that port sets `reusePort`.
 - Pass `path` in place of `port` and `host` to listen on a Unix socket. uhttp sets the mode of the socket file to `0o600`, which `socketMode` can change, such as to `0o660` for the group of the process.
-- uhttp installs no signal handler, so the app closes the server from its handlers, as above. Close the other resources of the app, such as a database pool, once `server.close()` resolves.
+- uhttp registers no signal handler, so the app closes the server from its handlers, as above. Close the other resources of the app, such as a database pool, once `server.close()` resolves.
 - `server.close()` closes the listening socket and closes each WebSocket with the code 1001. It lets each request in progress finish within `gracePeriodMs`, which is 10 seconds by default. Meanwhile, it answers each new request on an open connection with a 503 and the code `SERVER_CLOSING`. Set `gracePeriodMs` below the time that the process manager waits between its stop signal and `SIGKILL`.
 
 ## HTTPS
