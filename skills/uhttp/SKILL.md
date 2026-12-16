@@ -53,10 +53,9 @@ npm install --save-exact --allow-git=root uWebSockets.js@github:uNetworking/uWeb
 npm install --save-exact @delali/uhttp
 ```
 
-With Yarn 4, approve the repository of uWebSockets.js first:
+Yarn 4.14.0 and later install a dependency from GitHub only when its repository is on the `approvedGitRepositories` list in `.yarnrc.yml`. Ask the user to add `https://github.com/uNetworking/uWebSockets.js.git` to that list and to keep the entries that it already holds, because Yarn trusts only the Git repositories on that list. Then install:
 
 ```bash
-yarn config set --json approvedGitRepositories '["https://github.com/uNetworking/uWebSockets.js.git"]'
 yarn add --exact uWebSockets.js@github:uNetworking/uWebSockets.js#v20.71.0
 yarn add --exact @delali/uhttp
 ```
