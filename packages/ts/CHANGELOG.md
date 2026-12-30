@@ -1,3 +1,23 @@
+## 0.1.5 (2026-12-30)
+
+### 🚀 Features
+
+- hold a connection open after its reply until the client closes it ([294c40f](https://github.com/assetcorp/uhttp/commit/294c40f))
+
+### 🩹 Fixes
+
+- **reply:** send a whole long reply during an upload and keep small replies fast ([2fd9014](https://github.com/assetcorp/uhttp/commit/2fd9014))
+- **stream:** send whole replies to clients that pause ([5079669](https://github.com/assetcorp/uhttp/commit/5079669))
+- **skills:** describe the product without install or run steps ([141a668](https://github.com/assetcorp/uhttp/commit/141a668))
+
+### 🔥 Performance
+
+- **stream:** send long replies and streams with less processor time ([40802d9](https://github.com/assetcorp/uhttp/commit/40802d9))
+
+### ❤️ Thank You
+
+- assetcorp @assetcorp
+
 ## 0.1.4 (2026-12-12)
 
 ### 🩹 Fixes
