@@ -187,6 +187,10 @@ export class HttpConnection {
     this.#socket.destroy()
   }
 
+  reset(): void {
+    this.#socket.resetAndDestroy()
+  }
+
   #changed(): void {
     for (const listener of [...this.#listeners]) listener()
   }

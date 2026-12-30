@@ -4,7 +4,7 @@ import type { CompiledApp, CompiledWebSocket } from '../compile.js'
 import { SWITCHING_PROTOCOLS_STATUS, UPGRADE_REPLY_HEADER_NAMES } from '../constants.js'
 import { type Context, contextValues, createContext } from '../context.js'
 import { startDeadline } from '../deadline.js'
-import type { Exchange } from '../exchange/index.js'
+import { type Exchange, holdOf } from '../exchange/index.js'
 import { headerBytes } from '../headers.js'
 import { attachBody } from '../native/body.js'
 import { closeConnection, watchAbort } from '../native/close.js'
@@ -38,13 +38,32 @@ interface Upgrade {
   readonly drain: Drain
 }
 
+class HeldSocket extends NativeSocket {
+  readonly #exchange: Exchange
+
+  constructor(data: Record<string, unknown>, hub: Hub, exchange: Exchange) {
+    super(data, hub)
+    this.#exchange = exchange
+  }
+
+  override detach(): void {
+    super.detach()
+    this.#exchange.end()
+    this.#exchange.abort()
+  }
+}
+
 function switchProtocols(upgrade: Upgrade): void {
   const { res, exchange, context, handshake } = upgrade
   res.writeStatus(SWITCHING_STATUS_LINE)
   forEachResponseHeader(exchange, (name, value) => {
     if (!UPGRADE_REPLY_HEADER_NAMES.includes(name)) res.writeHeader(name, value)
   })
-  const socket = new NativeSocket(contextValues(context), upgrade.hub)
+  const hold = holdOf(exchange)
+  const values = contextValues(context)
+  const socket =
+    hold === undefined ? new NativeSocket(values, upgrade.hub) : new HeldSocket(values, upgrade.hub, exchange)
+  if (hold !== undefined) hold.outlastsReply = true
   res.upgrade(
     { [SOCKET_STATE]: socket },
     handshake.key,

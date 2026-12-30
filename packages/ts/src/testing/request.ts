@@ -9,7 +9,7 @@ import {
 import { type Context, createContext } from '../context.js'
 import { startDeadline } from '../deadline.js'
 import { UhttpError } from '../errors.js'
-import { Exchange, lingersAfterReply, serverCloses } from '../exchange/index.js'
+import { Exchange, holdOf, lingersAfterReply, serverCloses } from '../exchange/index.js'
 import { transferCodingError } from '../framing.js'
 import { lineSeparatorOf } from '../headers.js'
 import { bodyByteLength, errorReply, type Reply, statusHasBody } from '../reply.js'
@@ -81,8 +81,9 @@ function toResponse(exchange: Exchange, context: Context, reply: Reply): Respons
   }
   exchange.settleBody()
   const lengthless = !statusHasBody(status) || (stream !== undefined && stream.length === undefined)
-  const lingers = lingersAfterReply(exchange, lengthless)
-  if (lingers || (serverCloses(exchange) && !exchange.clientCloses)) headers.set('connection', 'close')
+  const held = holdOf(exchange) !== undefined
+  const lingers = !held && lingersAfterReply(exchange, lengthless)
+  if (held || lingers || (serverCloses(exchange) && !exchange.clientCloses)) headers.set('connection', 'close')
   exchange.end()
   if (!statusHasBody(status)) return new Response(null, { status, headers })
   if (stream !== undefined) {

@@ -30,6 +30,7 @@ export class Context {
     bytes(data: Uint8Array | ArrayBuffer, status?: number, headers?: HeaderRecord): Reply;
     get(key: string): unknown;
     header(name: string, value: string, options?: HeaderOptions): void;
+    holdUntilClientCloses(listener: () => void, options: HoldOptions): void;
     json(value: unknown, status?: number, headers?: HeaderRecord): Reply;
     redirect(location: string, status?: number, headers?: HeaderRecord): Reply;
     get reply(): Reply | undefined;
@@ -44,7 +45,7 @@ export class Context {
 export function createApp(options?: AppOptions): App;
 
 // @public
-export type ErrorCode = 'INVALID_PATH_PARAMETER' | 'NOT_FOUND' | 'METHOD_NOT_ALLOWED' | 'PAYLOAD_TOO_LARGE' | 'UNSUPPORTED_MEDIA_TYPE' | 'INVALID_JSON' | 'VALIDATION_FAILED' | 'INVALID_MULTIPART' | 'REQUEST_ABORTED' | 'HANDLER_TIMEOUT' | 'INVALID_TRANSFER_ENCODING' | 'UNSUPPORTED_TRANSFER_CODING' | 'INTERNAL_ERROR' | 'MISSING_REPLY' | 'NEXT_CALLED_TWICE' | 'UNDECLARED_HEADER' | 'UNDECLARED_CLIENT_ADDRESS' | 'UNDECLARED_BODY' | 'BODY_ALREADY_READ' | 'REQUEST_RELEASED' | 'INVALID_SCHEMA' | 'INVALID_UPLOAD' | 'INVALID_HEADER' | 'INVALID_EVENT' | 'INVALID_STREAM' | 'INVALID_ROUTE' | 'INVALID_STATUS' | 'INVALID_APP_OPTIONS' | 'INVALID_SERVE_OPTIONS' | 'LISTEN_FAILED' | 'UPGRADE_REQUIRED' | 'INVALID_UPGRADE' | 'FORBIDDEN_ORIGIN' | 'INVALID_WEBSOCKET' | 'APP_START_FAILED' | 'INVALID_CERTIFICATE' | 'SERVER_CLOSING' | 'RATE_LIMITED' | 'CSRF_REJECTED' | 'RANGE_NOT_SATISFIABLE' | 'INVALID_COOKIE' | 'INVALID_MIDDLEWARE_OPTIONS';
+export type ErrorCode = 'INVALID_PATH_PARAMETER' | 'NOT_FOUND' | 'METHOD_NOT_ALLOWED' | 'PAYLOAD_TOO_LARGE' | 'UNSUPPORTED_MEDIA_TYPE' | 'INVALID_JSON' | 'VALIDATION_FAILED' | 'INVALID_MULTIPART' | 'REQUEST_ABORTED' | 'HANDLER_TIMEOUT' | 'INVALID_TRANSFER_ENCODING' | 'UNSUPPORTED_TRANSFER_CODING' | 'INTERNAL_ERROR' | 'MISSING_REPLY' | 'NEXT_CALLED_TWICE' | 'UNDECLARED_HEADER' | 'UNDECLARED_CLIENT_ADDRESS' | 'UNDECLARED_BODY' | 'BODY_ALREADY_READ' | 'REQUEST_RELEASED' | 'INVALID_SCHEMA' | 'INVALID_UPLOAD' | 'INVALID_HEADER' | 'INVALID_EVENT' | 'INVALID_STREAM' | 'INVALID_HOLD' | 'INVALID_ROUTE' | 'INVALID_STATUS' | 'INVALID_APP_OPTIONS' | 'INVALID_SERVE_OPTIONS' | 'LISTEN_FAILED' | 'UPGRADE_REQUIRED' | 'INVALID_UPGRADE' | 'FORBIDDEN_ORIGIN' | 'INVALID_WEBSOCKET' | 'APP_START_FAILED' | 'INVALID_CERTIFICATE' | 'SERVER_CLOSING' | 'RATE_LIMITED' | 'CSRF_REJECTED' | 'RANGE_NOT_SATISFIABLE' | 'INVALID_COOKIE' | 'INVALID_MIDDLEWARE_OPTIONS';
 
 // @public
 export type ErrorHandler = (error: unknown, context: Context) => Reply | Promise<Reply>;
@@ -93,6 +94,11 @@ export interface HeaderOptions {
 
 // @public
 export type HeaderRecord = Readonly<Record<string, string | readonly string[]>>;
+
+// @public
+export interface HoldOptions {
+    readonly timeoutMs: number;
+}
 
 // @public
 export interface Logger {

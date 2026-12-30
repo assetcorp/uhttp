@@ -88,3 +88,34 @@ Each event can have a `data` string, an `event` name, an `id`, and a `retry` tim
 - A retry time has to be a whole number of zero or more.
 
 The helper sends a heartbeat comment every 30 seconds by default. Under its default [`proxy_read_timeout`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout), nginx closes a proxied connection after 60 seconds without data, and an [AWS Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html#connection-idle-timeout) closes an idle connection after 60 seconds by default. Pass `{ heartbeatMs: 15_000 }` to change the interval, or `{ heartbeatMs: 0 }` to switch the heartbeat off. The helper stops its heartbeat when the client goes, when the stream ends, and when your producer returns.
+
+## Find out when the client closes the connection
+
+At the end of a reply, your server knows only that the operating system has the last byte, which the client may be yet to read. `c.holdUntilClientCloses()` keeps the connection open after the reply and calls your listener once the client closes it. A server behind a proxy that counts open requests can use it to count a request for as long as the proxy does:
+
+```ts
+let openRequests = 0
+
+app.get('/reports/:id', async c => {
+  openRequests++
+  c.holdUntilClientCloses(() => openRequests--, { timeoutMs: 30_000 })
+  return c.json(await reports.find(c.req.param('id')))
+})
+```
+
+Call the method before the handler returns its reply. The package then sends whatever reply the request ends with, including a stream or an error reply, with `Connection: close`. The client can parse the whole reply as soon as its last byte arrives, and it should then close the connection, as [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) asks of a client that receives `Connection: close`.
+
+The package calls the listener once for each call to the method, when the first of these events happens:
+
+- The client closes or resets its connection, even in the middle of the reply or before your handler returns.
+- The client shuts down only its sending side, because uWebSockets.js then closes the connection.
+- The client sends another request on the connection, because uWebSockets.js then closes the connection without a reply to that request.
+- The client keeps the connection open for `timeoutMs` after the end of the reply, at which point the package closes it.
+- The client reads nothing in the middle of the reply for `timeoutMs` or for 10 seconds, whichever is longer. The package then closes the connection.
+- Your producer throws, or the server closes or reloads. `server.close()` closes a held connection without waiting for `timeoutMs`.
+
+`timeoutMs` takes a whole number from 1 to 2,147,483,647, and the method throws a `UhttpError` with the code `INVALID_HOLD` for any other value. The package counts the time from the end of the reply, or from the last time after that when the client makes room for bytes that the package holds in memory. When you call the method several times for one request, the package applies the longest limit. `stream.onClose()` and `c.req.signal` work as they do for any other reply, so `stream.onClose()` calls its function at the end of the reply. When the listener throws, the package passes the error to the logger of the app.
+
+uWebSockets.js sends the end of a chunked body only as it completes the response, after which the package can't observe the connection. For a held stream without a length, the package therefore ends the body itself with the trailer field `stream-complete: ?1`, which it lists in a `Trailer` header. An HTTP client can ignore that field. Text, JSON, and bytes go out with a `content-length`, apart from a body of 1 byte, which goes out as a chunk.
+
+On a WebSocket route, call the method from a middleware. The package calls the listener once the WebSocket closes, and `timeoutMs` has no effect there. With `app.request()`, which opens no connection, the package calls the listener at the end of the reply.

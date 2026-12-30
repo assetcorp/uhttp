@@ -122,13 +122,14 @@ export class Exchange implements ResponseParts {
     this.mark(WATCHING_ABORT, value)
   }
 
-  /** This is `true` once the package sends a whole reply on a connection that the package closes itself later. */
+  /** This is `true` once the package sends a whole reply on a connection that the package closes itself later. The drain counts the request until the connection closes or the package sets this to `false`. */
   get lingering(): boolean {
     return (this.flagBits & LINGERING) !== 0
   }
 
   set lingering(value: boolean) {
     this.mark(LINGERING, value)
+    if (!value && this.closed) this.uncount()
   }
 
   private mark(flag: number, value: boolean): void {

@@ -55,7 +55,7 @@ Between the bind and that change of mode, the file has the mode that the umask o
 - It closes every WebSocket with the code 1001.
 - It waits until each request in progress finishes, and then it sends the reply with `Connection: close` and closes that connection.
 - It sends a 503 with the code `SERVER_CLOSING` and `Connection: close` in response to every new request on an open connection. The package calls no middleware for such a request.
-- Once no request is in progress on the thread, it closes every connection on the thread, which includes each idle keep-alive connection.
+- Once no request is in progress on the thread, it closes every connection on the thread, which includes each idle keep-alive connection and each connection that `c.holdUntilClientCloses()` holds open after its reply.
 
 Once `gracePeriodMs` passes, which is 10 seconds by default, the server closes every connection that is left, including a connection whose request is still in progress. The promise from `server.close()` resolves once every connection closes. A second call returns that same promise, so you can call `server.close()` from more than one place. With worker threads, the promise resolves once each worker exits, after every worker takes the same steps.
 

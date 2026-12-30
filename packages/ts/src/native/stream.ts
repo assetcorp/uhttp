@@ -89,7 +89,7 @@ export class NativeStream implements ResponseStream {
         this.#queue.push({ bytes, resolve })
       })
     }
-    if (this.#send(bytes)) return Promise.resolve(true)
+    if (this.send(bytes)) return Promise.resolve(true)
     return new Promise(resolve => {
       this.#waiter = resolve
     })
@@ -102,8 +102,8 @@ export class NativeStream implements ResponseStream {
    * @param produce - The package passes the stream producer of the reply.
    */
   start(produce: StreamProducer): void {
-    if (this.#length === undefined) this.#res.beginWrite()
-    this.#res.onWritable(offset => this.#onWritable(offset))
+    if (this.chunked) this.#res.beginWrite()
+    this.#res.onWritable(offset => this.writable(offset))
     let result: void | Promise<void>
     try {
       result = produce(this)
@@ -117,9 +117,29 @@ export class NativeStream implements ResponseStream {
     )
   }
 
-  #send(bytes: Uint8Array): boolean {
+  protected get chunked(): boolean {
+    return this.#length === undefined
+  }
+
+  protected get blocked(): boolean {
+    return this.#blocked
+  }
+
+  protected tryEnd(bytes: Uint8Array): [boolean, boolean] {
+    return this.#res.tryEnd(bytes, this.#length ?? 0)
+  }
+
+  protected endBody(): void {
+    this.#res.end()
+  }
+
+  protected endReply(): void {
+    this.#exchange.end()
+  }
+
+  protected send(bytes: Uint8Array): boolean {
     const res = this.#res
-    if (this.#length === undefined) {
+    if (this.chunked) {
       let written = false
       res.cork(() => {
         written = res.write(bytes)
@@ -130,11 +150,11 @@ export class NativeStream implements ResponseStream {
     const baseOffset = res.getWriteOffset()
     let result: [boolean, boolean] = [false, false]
     res.cork(() => {
-      result = res.tryEnd(bytes, this.#length ?? 0)
+      result = this.tryEnd(bytes)
     })
     const [ok, done] = result
     if (done) {
-      this.#exchange.end()
+      this.endReply()
       return true
     }
     if (ok) return true
@@ -143,14 +163,14 @@ export class NativeStream implements ResponseStream {
     return false
   }
 
-  #onWritable(offset: number): boolean {
+  protected writable(offset: number): boolean {
     if (this.#exchange.closed) return true
     const partial = this.#partial
     if (partial !== undefined) {
-      const [ok, done] = this.#res.tryEnd(partial.bytes.subarray(offset - partial.baseOffset), this.#length ?? 0)
+      const [ok, done] = this.tryEnd(partial.bytes.subarray(offset - partial.baseOffset))
       if (done) {
         this.#partial = undefined
-        this.#exchange.end()
+        this.endReply()
         return true
       }
       if (!ok) return false
@@ -166,7 +186,7 @@ export class NativeStream implements ResponseStream {
     while (!this.#blocked && !this.#exchange.closed) {
       const next = this.#queue.shift()
       if (next === undefined) break
-      if (this.#send(next.bytes)) {
+      if (this.send(next.bytes)) {
         next.resolve(true)
         continue
       }
@@ -217,10 +237,8 @@ export class NativeStream implements ResponseStream {
       )
       return
     }
-    res.cork(() => {
-      res.end()
-    })
-    this.#exchange.end()
+    res.cork(() => this.endBody())
+    this.endReply()
   }
 
   #holdsEnd(): boolean {
@@ -247,7 +265,7 @@ export class NativeStream implements ResponseStream {
     const held = this.#held
     if (held !== undefined && held.bytes.byteLength > 1) {
       this.#held = { bytes: held.bytes.subarray(-1), resolve: held.resolve }
-      if (!this.#send(held.bytes.subarray(0, -1))) return
+      if (!this.send(held.bytes.subarray(0, -1))) return
     }
     this.#readingStopped = true
     this.#res.pause()
@@ -275,7 +293,7 @@ export class NativeStream implements ResponseStream {
       this.#queue.push(held)
       return
     }
-    if (this.#send(held.bytes)) held.resolve(true)
+    if (this.send(held.bytes)) held.resolve(true)
     else this.#waiter = held.resolve
   }
 
