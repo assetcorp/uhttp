@@ -122,9 +122,10 @@ function copiesLazily(route: CompiledRoute): boolean {
  * The handler makes the same framing checks as the handler of any other route, and sends the
  * request straight to the handler of the route, or through its middleware when it has any. When the
  * route and its middleware declare no header and no client address, and the request declares no
- * body, the package copies the request only when your code first reads `c.req`, and a plain 200
- * with a text or a JSON body goes out with one call into uWebSockets.js for its head. V8 compiles
- * that path into one function, so the package keeps every step of it inside the handler.
+ * body, the package copies the request only when your code first reads `c.req`. It then sends the
+ * head of a plain 200 from `c.text()`, `c.json()`, or `c.bytes()` with one call into
+ * uWebSockets.js. V8 compiles that path into one function, so the package keeps every step of it
+ * inside the handler.
  *
  * @param app - The package passes the compiled app.
  * @param route - The package passes the compiled route.

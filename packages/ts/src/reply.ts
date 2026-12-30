@@ -17,6 +17,13 @@ export const JSON_CONTENT_TYPE = 'application/json'
 export const TEXT_CONTENT_TYPE = 'text/plain; charset=UTF-8'
 
 /**
+ * The package sends this content type with a reply of bytes, unless your code sets another.
+ *
+ * @internal
+ */
+export const BYTES_CONTENT_TYPE = 'application/octet-stream'
+
+/**
  * Returns the error that a stream write must reject with, or `undefined` when the write can go
  * ahead.
  *

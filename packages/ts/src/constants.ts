@@ -212,6 +212,9 @@ export const CORK_BUFFER_BYTES = 16_384
 /** One UTF-16 code unit of a string takes at most this many bytes in UTF-8, so the package can tell from the length of a text how many bytes the text needs at most. */
 export const MAX_UTF8_BYTES_PER_UNIT = 3
 
+/** A body of up to this length always fits in {@link CORK_BUFFER_BYTES}, even when every code unit of a text takes {@link MAX_UTF8_BYTES_PER_UNIT} bytes. */
+export const MAX_LENGTH_CERTAIN_TO_FIT_CORK = Math.floor(CORK_BUFFER_BYTES / MAX_UTF8_BYTES_PER_UNIT)
+
 /**
  * The package converts the text of a long reply to bytes in one buffer of this size, which it
  * reuses for every such reply. For a text that can take more bytes than this, the package allocates
@@ -227,10 +230,28 @@ export const STREAM_PIECE_BYTES = 1_048_576
 
 /**
  * The package keeps back this many bytes from the end of a long chunk of a stream without a length.
- * uWebSockets.js reports whether its buffer is empty only in response to a write, so the package
- * sends one of these bytes each time that the socket has room, until that buffer is empty.
+ * uWebSockets.js reports whether its buffer is empty only in response to a write. When the socket
+ * refuses the chunk, the package therefore sends one of these bytes each time that the socket has
+ * room, until that buffer is empty.
  */
 export const DRAIN_PROBE_BYTES = 16
+
+/**
+ * A separate send for the {@link DRAIN_PROBE_BYTES} bytes that the package keeps back takes more
+ * processor time than a send together with the next chunk. The package therefore checks at this
+ * interval in milliseconds whether another chunk follows, and it sends the bytes separately when
+ * none arrives between two checks.
+ */
+export const TAIL_CHECK_MS = 2
+
+/**
+ * The sockets of a server and a client can usually buffer this many bytes between them, even while
+ * the client reads nothing. For a longer body with a length, the package sends the last byte in a
+ * separate write, because only that write reports whether the socket takes the bytes before it. In
+ * a longer body without a length, the package keeps back {@link DRAIN_PROBE_BYTES} bytes of each
+ * long chunk.
+ */
+export const SOCKET_BUFFERS_BYTES = 65_536
 
 /** The package lists this field in the `Trailer` header of a held reply without a length. */
 export const HELD_STREAM_TRAILER_NAME = 'stream-complete'

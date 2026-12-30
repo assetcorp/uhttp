@@ -3,6 +3,7 @@ import { UhttpError } from './errors.js'
 import { type Exchange, holdConnection, setHeader } from './exchange/index.js'
 import { checkedHeaderValue, type HeaderRecord, headerLinesOf } from './headers.js'
 import {
+  BYTES_CONTENT_TYPE,
   buildReply,
   createReply,
   JSON_CONTENT_TYPE,
@@ -13,7 +14,6 @@ import {
 import type { LiveRequest, ReleasableRequest, RequestCopy, RequestInfo } from './request.js'
 import { type EventStreamOptions, type EventStreamProducer, eventStreamReply } from './sse.js'
 
-const BYTES_CONTENT_TYPE = 'application/octet-stream'
 const TEXT_TYPE = TEXT_CONTENT_TYPE
 const JSON_TYPE = JSON_CONTENT_TYPE
 const buildPlainReply = buildReply
