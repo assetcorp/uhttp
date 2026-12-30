@@ -2,13 +2,14 @@ import type { HttpResponse } from 'uWebSockets.js'
 import { defaultErrorReply } from '../chain.js'
 import type { Context } from '../context.js'
 import type { UhttpError } from '../errors.js'
-import { closesConnection, type Exchange, lingersAfterReply, serverCloses } from '../exchange/index.js'
+import { closesConnection, type Exchange, holdOf, lingersAfterReply, serverCloses } from '../exchange/index.js'
 import { headerBytes } from '../headers.js'
 import { bodyByteLength, errorReply, type Reply, statusHasBody } from '../reply.js'
 import { followBody } from './body.js'
 import { closeConnection, watchAbort } from './close.js'
 import type { RequestFraming } from './framing.js'
 import { foldedPlainHeadOf, okHeadOf, writeHead } from './head.js'
+import { startHeldStream, writeHeldReply } from './held.js'
 import { writeLingeringReply } from './linger.js'
 import { refuseLaterRequests } from './refuse.js'
 import { ClosingStream, NativeStream } from './stream.js'
@@ -24,7 +25,8 @@ const CLOSE = headerBytes('close')
  * of the body, and it never calls a stream producer. The package discards the part of the request
  * body that your code left unread, and it closes the connection after the reply whenever
  * {@link Exchange.closesConnection} returns `true`. Before it starts a stream, the function attaches
- * the abort handler with {@link watchAbort}, because the response stays open.
+ * the abort handler with {@link watchAbort}, because the response stays open. When
+ * {@link holdOf} returns a record, the package keeps the connection open after the reply.
  *
  * @param res - The package passes the response of uWebSockets.js, which the caller has corked.
  * @param exchange - The package passes the state of the request, which stores the headers.
@@ -45,6 +47,11 @@ export function writeReply(res: HttpResponse, exchange: Exchange, context: Conte
     writeHead(res, exchange, reply)
     if (serverCloses(exchange)) {
       res.writeHeader(CONNECTION, CLOSE)
+      const hold = holdOf(exchange)
+      if (hold !== undefined) {
+        startHeldStream(res, exchange, hold, stream)
+        return false
+      }
       if (exchange.closesEveryResponse) {
         new ClosingStream(res, exchange, context, stream.length).start(stream.produce)
         return false
@@ -102,6 +109,11 @@ function endReply(res: HttpResponse, exchange: Exchange, reply: Reply, head: boo
   const streamLength = stream?.length
   const lengthless = !statusHasBody(reply.status) || (stream !== undefined && streamLength === undefined)
   if (close) {
+    const hold = holdOf(exchange)
+    if (hold !== undefined) {
+      writeHeldReply(res, exchange, hold, reply, head)
+      return false
+    }
     if (lingersAfterReply(exchange, lengthless)) {
       if (exchange.closesEveryResponse && !lengthless) return endAfterUpload(res, exchange, reply, head)
       writeLingeringReply(res, exchange, reply, head)

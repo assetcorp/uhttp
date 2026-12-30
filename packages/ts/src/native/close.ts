@@ -11,7 +11,18 @@ import type { Exchange } from '../exchange/index.js'
  * @internal
  */
 export function closeConnection(res: HttpResponse, exchange: Exchange): void {
-  if (exchange.closed) return
+  if (!exchange.closed) dropConnection(res, exchange)
+}
+
+/**
+ * Closes the connection of a request, even when the client has the whole reply, and records the
+ * close as a disconnect.
+ *
+ * @param res - The package passes the response of uWebSockets.js, which is pending in uWebSockets.js.
+ * @param exchange - The package passes the state of the request.
+ * @internal
+ */
+export function dropConnection(res: HttpResponse, exchange: Exchange): void {
   res.close()
   exchange.abort()
 }
@@ -60,10 +71,7 @@ export function lingerThen(exchange: Exchange, expire: () => void): () => void {
  * @internal
  */
 export function closeAfterLingering(res: HttpResponse, exchange: Exchange): void {
-  lingerThen(exchange, () => {
-    res.close()
-    exchange.abort()
-  })
+  lingerThen(exchange, () => dropConnection(res, exchange))
 }
 
 /**

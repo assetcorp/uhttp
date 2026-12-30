@@ -11,7 +11,18 @@ function headOf(lines: readonly string[]): Buffer {
   return Buffer.from(`${lines.join(CRLF)}${CRLF}`)
 }
 
-function responseBytes(exchange: Exchange, reply: Reply, head: boolean): Buffer {
+/**
+ * Returns a whole reply with `Connection: close` as the bytes to pass to the status line of
+ * uWebSockets.js, which writes them as they are and leaves the response open. The function frames a
+ * body as one chunk, because uWebSockets.js writes a line break after the bytes.
+ *
+ * @param exchange - The package passes the state of the request, which stores the headers.
+ * @param reply - The package passes the reply to write.
+ * @param head - The package passes `true` for a HEAD request, whose reply carries the length of the body alone.
+ * @returns The function returns the bytes of the reply without the protocol version and without the last line break.
+ * @internal
+ */
+export function responseBytes(exchange: Exchange, reply: Reply, head: boolean): Buffer {
   const lines = [statusLine(reply.status)]
   forEachHeaderLine(exchange, (name, value) => {
     lines.push(`${name}: ${value}`)

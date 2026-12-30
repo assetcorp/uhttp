@@ -1,6 +1,6 @@
 import { DEFAULT_REDIRECT_STATUS, REDIRECT_STATUSES } from './constants.js'
 import { UhttpError } from './errors.js'
-import { type Exchange, setHeader } from './exchange/index.js'
+import { type Exchange, holdConnection, setHeader } from './exchange/index.js'
 import { checkedHeaderValue, type HeaderRecord, headerLinesOf } from './headers.js'
 import {
   buildReply,
@@ -43,6 +43,18 @@ export interface StreamOptions {
 export interface HeaderOptions {
   /** When this is `true`, the package adds a line to the header and keeps its earlier lines. */
   readonly append?: boolean
+}
+
+/**
+ * You pass these options to {@link Context.holdUntilClientCloses}.
+ */
+export interface HoldOptions {
+  /**
+   * When the client keeps the connection open for this many milliseconds after the end of the
+   * reply, the package closes the connection itself. The value must be a whole number from 1 to
+   * 2,147,483,647.
+   */
+  readonly timeoutMs: number
 }
 
 let construct: (request: ReleasableRequest, exchange: Exchange) => Context
@@ -286,6 +298,31 @@ export class Context {
    */
   sse(produce: EventStreamProducer, options: EventStreamOptions = {}): Reply {
     return eventStreamReply(produce, options)
+  }
+
+  /**
+   * Calls your function when the client closes the connection, which can be later than the end of
+   * the reply, so that your code can find out when the client is done. Call the method before your
+   * handler returns its reply. It works with every kind of reply, including a stream and an error
+   * reply. The package sends the reply with `Connection: close`, so the client needs a new
+   * connection for its next request.
+   *
+   * The package calls your function once, even when the connection closes before the end of the
+   * reply. When the client reads nothing in the middle of a reply for 10 seconds, or for `timeoutMs`
+   * where that is longer, the package closes the connection. `server.close()` and `server.reload()`
+   * close the connection without waiting for `timeoutMs`. On a WebSocket route, the package calls
+   * your function when the WebSocket closes. With {@link App.request}, it calls your function at the
+   * end of the reply.
+   *
+   * @param listener - The package calls this function once. If the function throws, the package
+   * passes the error to the logger of your app. When you call the method again for the same request,
+   * the package calls every listener and applies the longest `timeoutMs`.
+   * @param options - You set the time limit here.
+   * @throws {@link UhttpError} with the code `INVALID_HOLD` when the listener is not a function, or
+   * when `timeoutMs` is not a whole number from 1 to 2,147,483,647.
+   */
+  holdUntilClientCloses(listener: () => void, options: HoldOptions): void {
+    holdConnection(this, this.#exchange, listener, options?.timeoutMs)
   }
 }
 
