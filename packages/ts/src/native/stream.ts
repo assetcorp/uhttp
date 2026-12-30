@@ -1,10 +1,12 @@
 import type { HttpResponse } from 'uWebSockets.js'
 import { logServerError } from '../chain.js'
+import { CORK_BUFFER_BYTES, DRAIN_PROBE_BYTES, STREAM_PIECE_BYTES } from '../constants.js'
 import type { Context } from '../context.js'
 import { closesBeforeBodyEnds, type Exchange } from '../exchange/index.js'
 import { type ResponseStream, type StreamProducer, streamShortfallError, streamWriteError } from '../reply.js'
 import { closeConnection } from './close.js'
 import { holdForBody } from './hold.js'
+import { StallGuard } from './stall.js'
 
 interface QueuedChunk {
   readonly bytes: Uint8Array
@@ -23,13 +25,14 @@ function toBytes(chunk: string | Uint8Array): Uint8Array {
 /**
  * The package writes a streamed body to uWebSockets.js through this object. It writes a body of
  * unknown length with `write()` and a body of known length with `tryEnd()`. Whenever the client
- * reads slowly, the package waits for `onWritable` before it writes more. When the connection
- * closes after the response while the request body is still arriving, the object holds the end of
- * the response until the last byte of the body arrives. When the body is still arriving once
- * {@link holdForBody} stops waiting, the object sends all but the last byte of the reply and waits
- * for the socket to drain. It then pauses the socket, so that the package reads no more of the
- * body, and sends the rest, which ends the response. uWebSockets.js then closes the idle
- * connection, or closes it at once when the client sent `Connection: close`.
+ * reads slowly, the package waits for `onWritable` before it writes more, while a
+ * {@link StallGuard} keeps the connection open. When the connection closes after the response and
+ * the client is yet to send the end of the request body, the object holds the end of the response
+ * until the last byte of the body arrives. Once {@link holdForBody} gives up on that byte, the
+ * object sends all but the last byte of the reply and waits for the socket to drain. It then pauses
+ * the socket, so that the package reads no more of the body, and sends the rest, which ends the
+ * response. uWebSockets.js then closes the idle connection, or closes it at once for a request with
+ * `Connection: close`.
  *
  * @internal
  */
@@ -42,6 +45,8 @@ export class NativeStream implements ResponseStream {
   #accepted = 0
   #blocked = false
   #partial: PartialChunk | undefined
+  #unsent: Uint8Array | undefined
+  #stall: StallGuard | undefined
   #held: QueuedChunk | undefined
   #waiter: ((written: boolean) => void) | undefined
   #returned = false
@@ -82,6 +87,7 @@ export class NativeStream implements ResponseStream {
     const bytes = toBytes(chunk)
     const error = streamWriteError(this.#returned, this.#accepted, bytes.byteLength, this.#length)
     if (error !== undefined) return Promise.reject(error)
+    if (bytes.byteLength === 0) return Promise.resolve(true)
     this.#accepted += bytes.byteLength
     if (this.#accepted === this.#length && this.#holdsEnd()) return this.#hold(bytes)
     if (this.#blocked) {
@@ -117,8 +123,24 @@ export class NativeStream implements ResponseStream {
     )
   }
 
+  /**
+   * Sends the rest of a whole reply once the socket has room for it, and ends the response.
+   *
+   * @param rest - The package passes a copy of the bytes that the socket refuses.
+   */
+  finish(rest: Uint8Array): void {
+    this.#returned = true
+    this.#accepted = this.#length ?? 0
+    this.#res.onWritable(offset => this.writable(offset))
+    this.send(rest)
+  }
+
   protected get chunked(): boolean {
     return this.#length === undefined
+  }
+
+  protected openStallGuard(): StallGuard | undefined {
+    return new StallGuard(this.#res, this.#exchange)
   }
 
   protected get blocked(): boolean {
@@ -138,33 +160,75 @@ export class NativeStream implements ResponseStream {
   }
 
   protected send(bytes: Uint8Array): boolean {
-    const res = this.#res
-    if (this.chunked) {
-      let written = false
-      res.cork(() => {
-        written = res.write(bytes)
-      })
-      if (!written) this.#blocked = true
-      return written
+    const sent = this.chunked ? this.#sendPieces(bytes) : this.#sendDeclared(bytes)
+    if (sent) return true
+    this.#blocked = true
+    this.#stall ??= this.openStallGuard()
+    this.#stall?.moved(true)
+    return false
+  }
+
+  #sendPieces(bytes: Uint8Array): boolean {
+    let rest = bytes
+    while (rest.byteLength > CORK_BUFFER_BYTES) {
+      const size = Math.min(rest.byteLength - DRAIN_PROBE_BYTES, STREAM_PIECE_BYTES)
+      const written = this.#writeChunk(rest.subarray(0, size))
+      rest = rest.subarray(size)
+      if (written) continue
+      this.#unsent = rest
+      return false
     }
-    const baseOffset = res.getWriteOffset()
+    return this.#writeChunk(rest)
+  }
+
+  #writeChunk(bytes: Uint8Array): boolean {
+    let written = false
+    this.#res.cork(() => {
+      written = this.#res.write(bytes)
+    })
+    return written
+  }
+
+  #sendDeclared(bytes: Uint8Array): boolean {
+    const baseOffset = this.#res.getWriteOffset()
+    const size = bytes.byteLength
+    const end = baseOffset + size
+    const fitsCork = size > 1 && size <= CORK_BUFFER_BYTES
+    const splits = fitsCork && baseOffset > 0 && end === this.#length && end > CORK_BUFFER_BYTES
+    const pieces = splits ? [bytes.subarray(0, -1), bytes.subarray(-1)] : [bytes]
+    for (const piece of pieces) {
+      const [ok, done] = this.#tryEndCorked(piece)
+      if (done) {
+        this.endReply()
+        return true
+      }
+      if (ok) continue
+      this.#partial = { bytes, baseOffset }
+      return false
+    }
+    return true
+  }
+
+  #tryEndCorked(bytes: Uint8Array): [boolean, boolean] {
     let result: [boolean, boolean] = [false, false]
-    res.cork(() => {
+    this.#res.cork(() => {
       result = this.tryEnd(bytes)
     })
-    const [ok, done] = result
-    if (done) {
-      this.endReply()
-      return true
-    }
-    if (ok) return true
-    this.#blocked = true
-    this.#partial = { bytes, baseOffset }
-    return false
+    return result
+  }
+
+  #sendUnsent(bytes: Uint8Array): boolean {
+    const drained = this.#writeChunk(bytes.subarray(0, 1))
+    const rest = bytes.byteLength > 1 ? bytes.subarray(1) : undefined
+    this.#unsent = drained ? undefined : rest
+    if (rest === undefined) return true
+    return drained && this.#sendPieces(rest)
   }
 
   protected writable(offset: number): boolean {
     if (this.#exchange.closed) return true
+    this.#stall?.moved(true)
+    if (this.#unsent !== undefined && !this.#sendUnsent(this.#unsent)) return false
     const partial = this.#partial
     if (partial !== undefined) {
       const [ok, done] = this.tryEnd(partial.bytes.subarray(offset - partial.baseOffset))
@@ -177,6 +241,7 @@ export class NativeStream implements ResponseStream {
       this.#partial = undefined
     }
     this.#blocked = false
+    this.#stall?.moved(false)
     this.#resolveWaiter(true)
     this.#drain()
     return true
@@ -249,12 +314,6 @@ export class NativeStream implements ResponseStream {
     return closesBeforeBodyEnds(exchange)
   }
 
-  protected emptyWrite(): Promise<boolean> {
-    if (this.closed) return Promise.resolve(false)
-    const error = streamWriteError(this.#returned, this.#accepted, 0, this.#length)
-    return error === undefined ? Promise.resolve(true) : Promise.reject(error)
-  }
-
   protected waitForBody(res: HttpResponse, exchange: Exchange, resume: () => void, stop: () => void): void {
     holdForBody(res, exchange, resume, stop)
   }
@@ -321,10 +380,6 @@ export class ClosingStream extends NativeStream {
         this.logFailure(error)
       }
     })
-  }
-
-  override write(chunk: string | Uint8Array): Promise<boolean> {
-    return chunk.length === 0 ? this.emptyWrite() : super.write(chunk)
   }
 
   protected override requiresHold(): boolean {

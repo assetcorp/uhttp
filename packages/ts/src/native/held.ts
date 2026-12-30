@@ -1,9 +1,9 @@
 import type { HttpResponse } from 'uWebSockets.js'
 import {
-  HELD_CONNECTION_REFRESH_MS,
-  HELD_REPLY_STALL_MS,
+  CONNECTION_REFRESH_MS,
   HELD_STREAM_TRAILER_NAME,
   HELD_STREAM_TRAILER_VALUE,
+  REPLY_STALL_MS,
 } from '../constants.js'
 import type { Context } from '../context.js'
 import { type ConnectionHold, closesBeforeBodyEnds, type Exchange } from '../exchange/index.js'
@@ -12,7 +12,8 @@ import { bodyByteLength, type Reply, type ReplyStream, statusHasBody } from '../
 import { dropConnection, watchAbort } from './close.js'
 import { writeHead } from './head.js'
 import { responseBytes } from './linger.js'
-import { ClosingStream } from './stream.js'
+import { PendingStream } from './pending.js'
+import { refreshConnection } from './stall.js'
 
 const CONNECTION = headerBytes('connection')
 const CLOSE = headerBytes('close')
@@ -40,7 +41,7 @@ class HeldConnection {
       this.moved(false)
       return true
     })
-    const refresh = setInterval(() => this.#refresh(), HELD_CONNECTION_REFRESH_MS)
+    const refresh = setInterval(() => this.#refresh(), CONNECTION_REFRESH_MS)
     exchange.onDisconnect(() => {
       clearInterval(refresh)
       clearTimeout(this.#limit)
@@ -83,23 +84,19 @@ class HeldConnection {
     const { timeoutMs } = this.#hold
     this.#limit = setTimeout(
       () => dropConnection(this.#res, this.#exchange),
-      this.#complete ? timeoutMs : Math.max(timeoutMs, HELD_REPLY_STALL_MS),
+      this.#complete ? timeoutMs : Math.max(timeoutMs, REPLY_STALL_MS),
     )
   }
 
   #refresh(): void {
     const uploading = this.#exchange.startedArrival?.arriving === true
     if (uploading && !this.#blocked && !this.#complete) return
-    this.#res.pause()
-    this.#res.resume()
+    refreshConnection(this.#res)
   }
 }
 
-class HeldStream extends ClosingStream {
-  readonly #res: HttpResponse
+class HeldStream extends PendingStream {
   readonly #connection: HeldConnection
-  readonly #declaredLength: number
-  #headSent = false
 
   constructor(
     res: HttpResponse,
@@ -109,17 +106,15 @@ class HeldStream extends ClosingStream {
     length: number | undefined,
   ) {
     super(res, exchange, context, length)
-    this.#res = res
     this.#connection = connection
-    this.#declaredLength = length ?? 0
   }
 
   protected override get chunked(): boolean {
-    return this.#declaredLength < SHORTEST_SPLITTABLE_BODY_BYTES
+    return this.declaredLength < SHORTEST_SPLITTABLE_BODY_BYTES
   }
 
-  protected override requiresHold(): boolean {
-    return false
+  protected override openStallGuard(): undefined {
+    return undefined
   }
 
   protected override send(bytes: Uint8Array): boolean {
@@ -135,22 +130,8 @@ class HeldStream extends ClosingStream {
     return drained
   }
 
-  protected override tryEnd(bytes: Uint8Array): [boolean, boolean] {
-    const res = this.#res
-    const length = this.#declaredLength
-    let rest = bytes
-    if (!this.#headSent) {
-      this.#headSent = true
-      const [firstWritten] = res.tryEnd(bytes.subarray(0, 1), length)
-      if (!firstWritten) return [false, false]
-      rest = bytes.subarray(1)
-    }
-    const written = rest.byteLength === 0 || res.tryEnd(rest, length + 1)[0]
-    return [written, written && res.getWriteOffset() === length]
-  }
-
   protected override endBody(): void {
-    this.#res.writeHeader(LAST_CHUNK_AND_TRAILER_NAME, TRAILER_VALUE_AND_LINE_BREAK)
+    this.res.writeHeader(LAST_CHUNK_AND_TRAILER_NAME, TRAILER_VALUE_AND_LINE_BREAK)
   }
 
   protected override endReply(): void {
@@ -164,17 +145,11 @@ function splits(length: number | undefined): length is number {
 
 /**
  * Sends a streamed reply and then keeps the connection open until the client closes it. The caller
- * writes the status, the headers, and `Connection: close` first. uWebSockets.js gives the package no
- * way to observe or close a socket once its response ends, so the package sends the whole reply
- * while uWebSockets.js keeps the response pending.
- *
- * When your code declares the length of the stream, the package passes that length with the first
- * byte of the body, so that uWebSockets.js writes the right `Content-Length` header. With every
- * later write, the package passes a length that is one byte longer, so that uWebSockets.js keeps
- * the response pending. A length below 2 bytes leaves no second write, so the package sends such a
- * stream in chunks. It also sends a stream without a length in chunks. After the last chunk, the
- * package writes a trailer field, because uWebSockets.js offers no raw write at that point apart
- * from a header line.
+ * writes the status, the headers, and `Connection: close` first. When your code declares the length
+ * of the stream, the package keeps the response pending as {@link PendingStream} explains. A length
+ * below 2 bytes leaves no second write, so the package sends such a stream in chunks. It also sends
+ * a stream without a length in chunks. After the last chunk, the package writes a trailer field,
+ * because uWebSockets.js offers no raw write at that point apart from a header line.
  *
  * @param res - The package passes the response of uWebSockets.js inside a cork.
  * @param exchange - The package passes the state of the request.

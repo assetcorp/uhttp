@@ -1,16 +1,25 @@
 import type { HttpResponse } from 'uWebSockets.js'
 import { defaultErrorReply } from '../chain.js'
+import { CORK_BUFFER_BYTES, MAX_UTF8_BYTES_PER_UNIT, TEXT_BUFFER_BYTES } from '../constants.js'
 import type { Context } from '../context.js'
 import type { UhttpError } from '../errors.js'
-import { closesConnection, type Exchange, holdOf, lingersAfterReply, serverCloses } from '../exchange/index.js'
+import {
+  closesBeforeBodyEnds,
+  closesConnection,
+  type Exchange,
+  holdOf,
+  lingersAfterReply,
+  serverCloses,
+} from '../exchange/index.js'
 import { headerBytes } from '../headers.js'
-import { bodyByteLength, errorReply, type Reply, statusHasBody } from '../reply.js'
+import { bodyByteLength, errorReply, type Reply, type ReplyStream, statusHasBody } from '../reply.js'
 import { followBody } from './body.js'
 import { closeConnection, watchAbort } from './close.js'
 import type { RequestFraming } from './framing.js'
 import { foldedPlainHeadOf, okHeadOf, writeHead } from './head.js'
 import { startHeldStream, writeHeldReply } from './held.js'
 import { writeLingeringReply } from './linger.js'
+import { ClosingReply } from './pending.js'
 import { refuseLaterRequests } from './refuse.js'
 import { ClosingStream, NativeStream } from './stream.js'
 
@@ -18,21 +27,25 @@ const OK_STATUS = 200
 const CONNECTION = headerBytes('connection')
 const CLOSE = headerBytes('close')
 
+let textBuffer: Buffer | undefined
+
 /**
- * Writes the current reply of a request to uWebSockets.js. For a reply with a body, the function
- * writes the status, the headers, and the body in one cork. For a streamed reply, it writes the
- * headers and then starts the producer. For a HEAD request, it writes the headers with the length
- * of the body, and it never calls a stream producer. The package discards the part of the request
- * body that your code left unread, and it closes the connection after the reply whenever
- * {@link Exchange.closesConnection} returns `true`. Before it starts a stream, the function attaches
- * the abort handler with {@link watchAbort}, because the response stays open. When
- * {@link holdOf} returns a record, the package keeps the connection open after the reply.
+ * Writes the current reply of a request to uWebSockets.js. For a reply with a body of up to
+ * {@link CORK_BUFFER_BYTES}, the function writes the status, the headers, and the body in one cork.
+ * When the client reads a longer body slowly, the response stays open until the socket takes the
+ * whole body. For a streamed reply, the function writes the headers and then starts the producer.
+ * For a HEAD request, it writes the headers with the length of the body, and it calls no stream
+ * producer. The package discards the bytes of the request body that your code leaves unread, and it
+ * closes the connection after the reply whenever {@link closesConnection} returns `true`. Before it
+ * starts a stream, the function attaches the abort handler with {@link watchAbort}, because the
+ * response stays open. When {@link holdOf} returns a record, the package keeps the connection open
+ * after the reply.
  *
- * @param res - The package passes the response of uWebSockets.js, which the caller has corked.
+ * @param res - The package passes the response of uWebSockets.js inside a cork.
  * @param exchange - The package passes the state of the request, which stores the headers.
  * @param context - The package passes the context of the request.
  * @param reply - The package passes the reply to write.
- * @returns The function returns `true` when the response has ended, and `false` when it stays open
+ * @returns The function returns `true` when the response is over, and `false` when it stays open
  * for a stream or for a reply that closes the connection later.
  * @internal
  */
@@ -40,34 +53,91 @@ export function writeReply(res: HttpResponse, exchange: Exchange, context: Conte
   if (exchange.closed) return true
   const head = context.req.method === 'HEAD'
   if (!head && writeReplyAlone(res, exchange, reply)) return true
-  const stream = reply.stream
-  if (stream !== undefined && !head && statusHasBody(reply.status)) {
+  if (head || !statusHasBody(reply.status)) return endReply(res, exchange, reply, head)
+  const { stream, body } = reply
+  if (stream !== undefined) {
     watchAbort(res, exchange)
     exchange.body?.keepFlowing()
-    writeHead(res, exchange, reply)
-    if (serverCloses(exchange)) {
-      res.writeHeader(CONNECTION, CLOSE)
-      const hold = holdOf(exchange)
-      if (hold !== undefined) {
-        startHeldStream(res, exchange, hold, stream)
-        return false
-      }
-      if (exchange.closesEveryResponse) {
-        new ClosingStream(res, exchange, context, stream.length).start(stream.produce)
-        return false
-      }
-    }
-    new NativeStream(res, exchange, context, stream.length).start(stream.produce)
+    startStream(res, exchange, context, reply, stream)
     return false
   }
-  return endReply(res, exchange, reply, head)
+  if (!canOverfillCork(body) || holdOf(exchange) !== undefined) return endReply(res, exchange, reply, head)
+  return writeLongBody(res, exchange, context, reply, body)
+}
+
+function startStream(res: HttpResponse, exchange: Exchange, context: Context, reply: Reply, stream: ReplyStream): void {
+  writeHead(res, exchange, reply)
+  let Stream = NativeStream
+  if (serverCloses(exchange)) {
+    res.writeHeader(CONNECTION, CLOSE)
+    const hold = holdOf(exchange)
+    if (hold !== undefined) {
+      startHeldStream(res, exchange, hold, stream)
+      return
+    }
+    if (exchange.closesEveryResponse) Stream = ClosingStream
+  }
+  new Stream(res, exchange, context, stream.length).start(stream.produce)
+}
+
+function canOverfillCork(body: string | Uint8Array | null): body is string | Uint8Array {
+  if (body === null) return false
+  const mostBytes = typeof body === 'string' ? body.length * MAX_UTF8_BYTES_PER_UNIT : body.byteLength
+  return mostBytes > CORK_BUFFER_BYTES
+}
+
+function writeLongBody(
+  res: HttpResponse,
+  exchange: Exchange,
+  context: Context,
+  reply: Reply,
+  body: string | Uint8Array,
+): boolean {
+  const waitsForBody = closesBeforeBodyEnds(exchange)
+  const closes = waitsForBody || serverCloses(exchange)
+  if (closes && bodyByteLength(body) <= CORK_BUFFER_BYTES) return endReply(res, exchange, reply, false)
+  exchange.settleBody()
+  if (closes) {
+    watchAbort(res, exchange)
+    const copy = Buffer.from(body)
+    if (!waitsForBody) {
+      writeHead(res, exchange, reply)
+      res.writeHeader(CONNECTION, CLOSE)
+      new ClosingReply(res, exchange, context, copy.byteLength).finish(copy)
+      return exchange.closed
+    }
+    startStream(res, exchange, context, reply, {
+      length: copy.byteLength,
+      produce: stream => {
+        void stream.write(copy)
+      },
+    })
+    return exchange.closed
+  }
+  writeHead(res, exchange, reply)
+  const bytes = typeof body === 'string' ? encodeText(body) : body
+  const length = bytes.byteLength
+  const [, done] = res.tryEnd(bytes, length)
+  if (done) {
+    exchange.end()
+    return true
+  }
+  watchAbort(res, exchange)
+  new NativeStream(res, exchange, context, length).finish(Buffer.from(bytes.subarray(res.getWriteOffset())))
+  return exchange.closed
+}
+
+function encodeText(text: string): Uint8Array {
+  if (text.length * MAX_UTF8_BYTES_PER_UNIT > TEXT_BUFFER_BYTES) return Buffer.from(text)
+  textBuffer ??= Buffer.allocUnsafeSlow(TEXT_BUFFER_BYTES)
+  return textBuffer.subarray(0, textBuffer.write(text))
 }
 
 /**
  * Returns the head that uWebSockets.js writes in one call for a plain 200, which has no stream, no
- * headers set on the reply, and a text or a JSON content type. When a middleware added one block of
- * default headers that it built at startup, such as the block of `secureHeaders()`, the head holds
- * that block too.
+ * headers set on the reply, a text or a JSON content type, and a body that is certain to fit in
+ * {@link CORK_BUFFER_BYTES}. When a middleware adds one block of default headers that it builds at
+ * startup, such as the block of `secureHeaders()`, the head holds that block too.
  *
  * @param exchange - The package passes the state of the request, which holds the default headers.
  * @param reply - The package passes the reply to write.
@@ -76,6 +146,7 @@ export function writeReply(res: HttpResponse, exchange: Exchange, context: Conte
  */
 export function plainHeadOf(exchange: Exchange, reply: Reply): ArrayBuffer | undefined {
   if (reply.status !== OK_STATUS || reply.stream !== undefined || reply.headers !== undefined) return undefined
+  if (canOverfillCork(reply.body)) return undefined
   const blocks = exchange.defaultHeaders
   if (blocks === undefined) return okHeadOf(reply.contentType)
   return foldedPlainHeadOf(blocks, reply.contentType)

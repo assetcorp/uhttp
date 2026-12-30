@@ -189,18 +189,48 @@ export const MAX_HOLD_TIMEOUT_MS = 2_147_483_647
 
 /**
  * uWebSockets.js closes a connection when the client reads nothing for 10 seconds. It counts that
- * time in steps of 4 seconds, so the count can end after 8 seconds. While the package keeps a
- * connection open for `c.holdUntilClientCloses()`, it restarts the count at this interval in
- * milliseconds.
+ * time in steps of 4 seconds, so the count can end after 8 seconds. While a reply waits for a slow
+ * client, or while the package keeps a connection open for `c.holdUntilClientCloses()`, the package
+ * restarts the count at this interval in milliseconds.
  */
-export const HELD_CONNECTION_REFRESH_MS = 4_000
+export const CONNECTION_REFRESH_MS = 4_000
 
 /**
- * When the client reads nothing for this many milliseconds in the middle of a held reply, the
- * package closes the connection, unless `timeoutMs` is longer. The figure matches the idle timeout
- * that uWebSockets.js applies to every other reply.
+ * When the client reads nothing for this many milliseconds in the middle of a reply, the package
+ * closes the connection. For a held reply, the package applies `timeoutMs` where that is longer.
+ * The figure matches the default `send_timeout` of nginx.
  */
-export const HELD_REPLY_STALL_MS = 10_000
+export const REPLY_STALL_MS = 60_000
+
+/**
+ * uWebSockets.js collects up to this many bytes in its cork buffer before it writes them to the
+ * socket. It reports no failure for bytes that it collects there. For a longer body, however, it
+ * reports how many bytes the socket takes, so the package can send the rest later.
+ */
+export const CORK_BUFFER_BYTES = 16_384
+
+/** One UTF-16 code unit of a string takes at most this many bytes in UTF-8, so the package can tell from the length of a text how many bytes the text needs at most. */
+export const MAX_UTF8_BYTES_PER_UNIT = 3
+
+/**
+ * The package converts the text of a long reply to bytes in one buffer of this size, which it
+ * reuses for every such reply. For a text that can take more bytes than this, the package allocates
+ * a separate buffer.
+ */
+export const TEXT_BUFFER_BYTES = 3_145_728
+
+/**
+ * The package passes a long chunk of a stream without a length to uWebSockets.js in pieces of this
+ * many bytes, because uWebSockets.js copies whatever the socket refuses into memory.
+ */
+export const STREAM_PIECE_BYTES = 1_048_576
+
+/**
+ * The package keeps back this many bytes from the end of a long chunk of a stream without a length.
+ * uWebSockets.js reports whether its buffer is empty only in response to a write, so the package
+ * sends one of these bytes each time that the socket has room, until that buffer is empty.
+ */
+export const DRAIN_PROBE_BYTES = 16
 
 /** The package lists this field in the `Trailer` header of a held reply without a length. */
 export const HELD_STREAM_TRAILER_NAME = 'stream-complete'
