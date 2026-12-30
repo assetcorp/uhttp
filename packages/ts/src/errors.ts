@@ -57,8 +57,8 @@
  *   ID, or when its retry time is not a whole number of zero or more.
  * - The package throws `INVALID_STREAM` when your producer writes more or fewer bytes than the
  *   length that you declared, or when you pass a stream option outside its range.
- * - The package throws `INVALID_HOLD` when you pass {@link Context.holdUntilClientCloses} a listener
- *   that is not a function, or a time limit outside its range.
+ * - The package throws `INVALID_HOLD` when you pass {@link Context.holdUntilClientCloses} something
+ *   other than a function, or a time limit outside its range.
  * - The package throws `MISSING_REPLY` when the middleware chain ends without a reply.
  * - The package throws `NEXT_CALLED_TWICE` when a middleware calls `next()` a second time.
  * - The package throws `INVALID_ROUTE` when you add a route path or a group prefix that the router

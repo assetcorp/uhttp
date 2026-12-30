@@ -49,7 +49,7 @@ Match on the code, because the message can change between releases.
 | `INVALID_HEADER` | 500 | Your code sets a header name that is not an HTTP token, or a value with a control character. |
 | `INVALID_EVENT` | 500 | A server-sent event has a line break in its name or its ID, or a retry time that is not a whole number of zero or more. |
 | `INVALID_STREAM` | 500 | Your producer writes more or fewer bytes than the length that you declare, or you pass a stream option outside its range. |
-| `INVALID_HOLD` | 500 | You pass `c.holdUntilClientCloses()` a listener that is not a function, or a `timeoutMs` that is not a whole number from 1 to 2,147,483,647. |
+| `INVALID_HOLD` | 500 | You pass `c.holdUntilClientCloses()` something other than a function, or a `timeoutMs` that is not a whole number from 1 to 2,147,483,647. |
 | `INVALID_STATUS` | 500 | You pass a helper a status outside the range of statuses for its reply. |
 | `INVALID_ROUTE` | 500 | You add a route path or a group prefix that breaks the rules of the router, or a route option of the wrong type. |
 | `INVALID_APP_OPTIONS` | 500 | You pass `createApp()` an option of the wrong type, or a limit that is not a whole number of zero or more. |

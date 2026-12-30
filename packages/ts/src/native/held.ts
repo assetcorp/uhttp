@@ -22,18 +22,6 @@ const LAST_CHUNK_AND_TRAILER_NAME = headerBytes(`0\r\n${HELD_STREAM_TRAILER_NAME
 const TRAILER_VALUE_AND_LINE_BREAK = headerBytes(`${HELD_STREAM_TRAILER_VALUE}\r\n`)
 const SHORTEST_SPLITTABLE_BODY_BYTES = 2
 
-/**
- * Keeps the connection of one request open until the client closes it. uWebSockets.js gives no way
- * to observe or close a socket once its response ends, so the package writes the whole reply while
- * the response is pending in uWebSockets.js.
- *
- * After a write that fills the socket, uWebSockets.js closes the connection once the client reads
- * nothing for 10 seconds. The object restarts that count every {@link HELD_CONNECTION_REFRESH_MS}
- * with a pause and a resume in the same turn of the event loop, which restores the events that the
- * socket waits for. It applies a separate limit to a client that reads nothing.
- *
- * @internal
- */
 class HeldConnection {
   readonly #res: HttpResponse
   readonly #exchange: Exchange
@@ -175,16 +163,18 @@ function splits(length: number | undefined): length is number {
 }
 
 /**
- * Sends a streamed reply and then holds the connection open until the client closes it. The caller
- * writes the status, the headers, and `Connection: close` first.
+ * Sends a streamed reply and then keeps the connection open until the client closes it. The caller
+ * writes the status, the headers, and `Connection: close` first. uWebSockets.js gives the package no
+ * way to observe or close a socket once its response ends, so the package sends the whole reply
+ * while uWebSockets.js keeps the response pending.
  *
- * When your code gives the length of the stream, the package passes that length to uWebSockets.js
- * with the first byte of the body, and uWebSockets.js writes the `Content-Length` header from it.
- * With every later write, the package passes a length that is one byte longer, so that
- * uWebSockets.js keeps the response pending. A stream without a length goes out in chunks and ends
- * with a trailer field, because the only raw write that uWebSockets.js offers at that point is a
- * header line. A stream with a length below 2 bytes goes out in chunks too, because the package
- * needs a second write to pass the longer length.
+ * When your code declares the length of the stream, the package passes that length with the first
+ * byte of the body, so that uWebSockets.js writes the right `Content-Length` header. With every
+ * later write, the package passes a length that is one byte longer, so that uWebSockets.js keeps
+ * the response pending. A length below 2 bytes leaves no second write, so the package sends such a
+ * stream in chunks. It also sends a stream without a length in chunks. After the last chunk, the
+ * package writes a trailer field, because uWebSockets.js offers no raw write at that point apart
+ * from a header line.
  *
  * @param res - The package passes the response of uWebSockets.js inside a cork.
  * @param exchange - The package passes the state of the request.
@@ -205,9 +195,9 @@ export function startHeldStream(
 }
 
 /**
- * Sends a reply without a stream, or the headers of a reply that has no body, and then holds the
+ * Sends a reply without a stream, or the headers of a reply that has no body, and then keeps the
  * connection open until the client closes it. The package copies the bytes of the body, because it
- * may write the end of a long body after your handler returns.
+ * can write the end of a long body after your handler returns.
  *
  * @param res - The package passes the response of uWebSockets.js inside a cork.
  * @param exchange - The package passes the state of the request, which stores the headers.

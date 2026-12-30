@@ -5,8 +5,8 @@ import { UhttpError } from '../errors.js'
 import type { Exchange } from './state.js'
 
 /**
- * The package keeps this record for a request whose connection it holds open after the reply until
- * the client closes that connection.
+ * The package keeps this record for each request whose code calls
+ * {@link Context.holdUntilClientCloses}.
  *
  * @internal
  */
@@ -26,12 +26,12 @@ export interface ConnectionHold {
 const holds = new WeakMap<Exchange, ConnectionHold>()
 
 /**
- * Returns the record of a request whose connection the package holds open after the reply. For a
- * request without {@link Exchange.closeAfterReply}, the function returns before it looks for a
- * record, because {@link holdConnection} always sets that flag.
+ * Returns the hold of a request. {@link holdConnection} always sets
+ * {@link Exchange.closeAfterReply}, so for a request without that flag, the function returns before
+ * it looks for a record.
  *
  * @param exchange - The package passes the state of the request.
- * @returns The function returns `undefined` when your code asked for no hold.
+ * @returns The function returns `undefined` for a request without a hold.
  * @internal
  */
 export function holdOf(exchange: Exchange): ConnectionHold | undefined {
@@ -70,15 +70,15 @@ function calledOnce(context: Context, exchange: Exchange, listener: () => unknow
 }
 
 /**
- * Makes the package send the reply with `Connection: close` and hold the connection open after it
- * until the client closes the connection. The function sets {@link Exchange.closeAfterReply}, so a
- * request without a hold takes no extra branch when the package writes its reply. A second call for
- * the same request adds its listener, and the package then applies the longer of the two limits.
+ * Records a hold, so that the package sends the reply with `Connection: close` and keeps the
+ * connection open until the client closes it. The function sets {@link Exchange.closeAfterReply},
+ * which the package checks for every reply, so a request without a hold needs no further check. A
+ * second call for the same request adds its listener and applies the longer of the two limits.
  *
  * @param context - The package passes the context of the request.
  * @param exchange - The package passes the state of the request.
  * @param listener - The package calls this function once, when the connection closes.
- * @param timeoutMs - Your code passes the limit of the hold in milliseconds, which the function checks.
+ * @param timeoutMs - Your code passes this limit in milliseconds, which the function checks.
  * @throws {@link UhttpError} with the code `INVALID_HOLD` when the listener is not a function or
  * the limit is outside its range.
  * @internal

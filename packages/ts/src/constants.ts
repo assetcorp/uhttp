@@ -188,23 +188,24 @@ export const MIN_HOLD_TIMEOUT_MS = 1
 export const MAX_HOLD_TIMEOUT_MS = 2_147_483_647
 
 /**
- * uWebSockets.js closes a connection on which the client reads nothing for 10 seconds, which it
- * counts in steps of 4 seconds, so the count can end after 8 seconds. While the package holds a
- * connection, it restarts that count at this interval in milliseconds.
+ * uWebSockets.js closes a connection when the client reads nothing for 10 seconds. It counts that
+ * time in steps of 4 seconds, so the count can end after 8 seconds. While the package keeps a
+ * connection open for `c.holdUntilClientCloses()`, it restarts the count at this interval in
+ * milliseconds.
  */
 export const HELD_CONNECTION_REFRESH_MS = 4_000
 
 /**
- * While a held reply is going out, the package lets the client go this many milliseconds
- * without reading, or `timeoutMs` where that is longer, before it closes the connection. The figure
- * matches the idle timeout that uWebSockets.js applies to every other reply.
+ * When the client reads nothing for this many milliseconds in the middle of a held reply, the
+ * package closes the connection, unless `timeoutMs` is longer. The figure matches the idle timeout
+ * that uWebSockets.js applies to every other reply.
  */
 export const HELD_REPLY_STALL_MS = 10_000
 
 /** The package lists this field in the `Trailer` header of a held reply without a length. */
 export const HELD_STREAM_TRAILER_NAME = 'stream-complete'
 
-/** The package sends this value, which is `true` in the syntax of RFC 9651, in {@link HELD_STREAM_TRAILER_NAME} at the end of a held reply without a length. */
+/** The package sends this value in {@link HELD_STREAM_TRAILER_NAME} at the end of a held reply without a length. In the syntax of RFC 9651, the value means `true`. */
 export const HELD_STREAM_TRAILER_VALUE = '?1'
 
 /** When neither the app nor the route sets `timeoutMs`, a handler has no time limit, since 0 means no limit. */

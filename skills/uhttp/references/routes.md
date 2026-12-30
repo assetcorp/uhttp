@@ -118,7 +118,7 @@ export const app = createApp({ logger: console, maxBodyBytes: 64 * 1024, timeout
 - `c.header(name, value)` sets a header on whatever reply the request ends with, including an error reply. With `{ append: true }`, it adds a line after the earlier lines of that header.
 - uhttp throws `INVALID_HEADER` for a header name that is not an HTTP token and for a value with a line break or another control character, so a value from user input stays inside one header line.
 - `c.stream(producer, { contentType, length })` streams a body in chunks. Each `stream.write()` resolves once the client can take more, or resolves to `false` once the client disconnects.
-- `c.holdUntilClientCloses(listener, { timeoutMs })` keeps the connection open after the reply and calls the listener once, when the client closes the connection. After `timeoutMs`, uhttp closes the connection itself and then calls the listener. Call the method before the handler returns, for example on a server behind a proxy that counts open requests. uhttp sends the reply with `Connection: close`, so leave the method out where clients need keep-alive.
+- `c.holdUntilClientCloses(listener, { timeoutMs })` calls the listener once, when the client closes the connection, so that your code can find out when the client is done with a reply. Call the method before the handler returns. When the client keeps the connection open for `timeoutMs` after the reply, uhttp closes the connection itself and calls the listener. uhttp sends the reply with `Connection: close`, so leave the method out where clients need keep-alive.
 - `c.sse(producer, { heartbeatMs })` streams server-sent events, with a heartbeat comment every 30 seconds by default. `events.send()` resolves to `false` once the client disconnects:
 
 ```ts

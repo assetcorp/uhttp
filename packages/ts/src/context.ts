@@ -50,8 +50,9 @@ export interface HeaderOptions {
  */
 export interface HoldOptions {
   /**
-   * The package closes the connection itself once the client keeps it open for this many
-   * milliseconds after the end of the reply. The number must be whole, from 1 to 2,147,483,647.
+   * When the client keeps the connection open for this many milliseconds after the end of the
+   * reply, the package closes the connection itself. The value must be a whole number from 1 to
+   * 2,147,483,647.
    */
   readonly timeoutMs: number
 }
@@ -300,22 +301,22 @@ export class Context {
   }
 
   /**
-   * Sends the reply with `Connection: close`, keeps the connection open after it, and calls your
-   * listener once the client closes the connection. The end of a reply shows only that the operating
-   * system has its last byte, while the close shows that the client is finished with it. Call the
-   * method before the handler returns its reply. It applies to whatever reply the request ends with,
-   * including an error reply.
+   * Calls your function when the client closes the connection, which can be later than the end of
+   * the reply, so that your code can find out when the client is done. Call the method before your
+   * handler returns its reply. It works with every kind of reply, including a stream and an error
+   * reply. The package sends the reply with `Connection: close`, so the client needs a new
+   * connection for its next request.
    *
-   * The package calls the listener once, when the connection closes for any reason, including
-   * before the reply is complete. While the client takes more of the reply, the package starts the
-   * time limit again. For a client that reads nothing in the middle of a reply, the limit is
-   * `timeoutMs` or 10 seconds, whichever is longer. A server that closes or reloads closes a held
-   * connection without waiting for `timeoutMs`. On a WebSocket route, the package calls the
-   * listener once the WebSocket closes. With {@link App.request}, it calls the listener at the end
-   * of the reply. An error from the listener goes to the logger of the app.
+   * The package calls your function once, even when the connection closes before the end of the
+   * reply. When the client reads nothing in the middle of a reply for 10 seconds, or for `timeoutMs`
+   * where that is longer, the package closes the connection. `server.close()` and `server.reload()`
+   * close the connection without waiting for `timeoutMs`. On a WebSocket route, the package calls
+   * your function when the WebSocket closes. With {@link App.request}, it calls your function at the
+   * end of the reply.
    *
-   * @param listener - The package calls this function once. When you call the method again for the
-   * same request, the package calls each listener and applies the longest `timeoutMs`.
+   * @param listener - The package calls this function once. If the function throws, the package
+   * passes the error to the logger of your app. When you call the method again for the same request,
+   * the package calls every listener and applies the longest `timeoutMs`.
    * @param options - You set the time limit here.
    * @throws {@link UhttpError} with the code `INVALID_HOLD` when the listener is not a function, or
    * when `timeoutMs` is not a whole number from 1 to 2,147,483,647.

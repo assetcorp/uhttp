@@ -1,6 +1,6 @@
 # Responses
 
-A handler returns a reply that a helper on the context builds. Once the whole middleware chain has returned, the package writes that reply to the client. It writes the status, the headers, and the body inside one cork of uWebSockets.js, so that uWebSockets.js sends them to the socket in one write.
+A handler returns a reply that a helper on the context builds. Once the whole middleware chain returns, the package writes that reply to the client. It writes the status, the headers, and the body inside one cork of uWebSockets.js, so that uWebSockets.js sends them to the socket in one write.
 
 ```ts
 const app = createApp().get('/users/:id', c => c.json({ id: c.req.param('id'), name: 'Support agent' }))
@@ -44,7 +44,7 @@ One header writer checks every name and value that the package or your code sets
 
 ## Stream a response
 
-`c.stream()` takes a producer that writes the body in chunks. The package sends the headers and calls the producer after the whole middleware chain has returned, so a middleware can still add headers to the stream. The header writer checks the `contentType` option as it checks any other header:
+`c.stream()` takes a producer that writes the body in chunks. The package sends the headers and calls the producer after the whole middleware chain returns, so a middleware can add headers to the stream. The header writer checks the `contentType` option as it checks any other header:
 
 ```ts
 app.get('/export.csv', c =>
@@ -60,9 +60,9 @@ app.get('/export.csv', c =>
 )
 ```
 
-Each `stream.write()` returns a promise that stays pending while the client reads slowly, so the package buffers a bounded part of the body however slow the client is. The promise resolves to `false` once the client has gone, so your producer can stop at that point. `stream.onClose()` takes a function that the package calls once, when the client goes or the response ends.
+Each `stream.write()` returns a promise that stays pending while the client reads slowly, so the package buffers a bounded part of the body however slow the client is. The promise resolves to `false` once the client disconnects, so your producer can stop at that point. `stream.onClose()` takes a function that the package calls once, when the client goes or the response ends.
 
-Without a length, the package sends a chunked body through `write()` of uWebSockets.js. Whenever the socket is full, the package waits for `onWritable` before it writes more. When you pass `{ length }` in bytes, the package sends a `content-length` header and writes through `tryEnd()`. A write that would take the body past the declared length rejects with a `UhttpError` with the code `INVALID_STREAM`. When the producer returns before it has written the declared length, the package logs the same code and closes the connection.
+Without a length, the package sends a chunked body through `write()` of uWebSockets.js. Whenever the socket is full, the package waits for `onWritable` before it writes more. When you pass `{ length }` in bytes, the package sends a `content-length` header and writes through `tryEnd()`. A write that would take the body past the declared length rejects with a `UhttpError` with the code `INVALID_STREAM`. When the producer returns before it writes the declared length, the package logs the same code and closes the connection.
 
 When the producer throws part of the way through, the package logs the error and closes the connection, so that the client can detect the truncated body. For a HEAD request, the package sends the headers alone, including the declared length where you passed one, and it calls the producer for the other methods only.
 
@@ -91,7 +91,7 @@ The helper sends a heartbeat comment every 30 seconds by default. Under its defa
 
 ## Find out when the client closes the connection
 
-At the end of a reply, your server knows only that the operating system has the last byte, which the client may be yet to read. `c.holdUntilClientCloses()` keeps the connection open after the reply and calls your listener once the client closes it. A server behind a proxy that counts open requests can use it to count a request for as long as the proxy does:
+Your server can finish sending a reply before the client finishes reading it. To find out when the client is done, pass a function to `c.holdUntilClientCloses()`, which calls that function when the client closes the connection. This route counts each report as open until then:
 
 ```ts
 let openRequests = 0
@@ -103,19 +103,21 @@ app.get('/reports/:id', async c => {
 })
 ```
 
-Call the method before the handler returns its reply. The package then sends whatever reply the request ends with, including a stream or an error reply, with `Connection: close`. The client can parse the whole reply as soon as its last byte arrives, and it should then close the connection, as [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) asks of a client that receives `Connection: close`.
+Call the method before your handler returns its reply. It works with every kind of reply, including a stream and an error reply. Because the package adds `Connection: close` to the reply, [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) requires the client to close the connection after it reads that reply. The client then needs a new connection for its next request, so leave the method out on routes where your clients depend on keep-alive.
 
-The package calls the listener once for each call to the method, when the first of these events happens:
+Set `timeoutMs` to the longest time that the package should wait for the client after the end of the reply. When that time passes, the package closes the connection itself and calls your function. For anything other than a whole number of milliseconds from 1 to 2,147,483,647, the method throws a `UhttpError` with the code `INVALID_HOLD`.
 
-- The client closes or resets its connection, even in the middle of the reply or before your handler returns.
-- The client shuts down only its sending side, because uWebSockets.js then closes the connection.
-- The client sends another request on the connection, because uWebSockets.js then closes the connection without a reply to that request.
-- The client keeps the connection open for `timeoutMs` after the end of the reply, at which point the package closes it.
-- The client reads nothing in the middle of the reply for `timeoutMs` or for 10 seconds, whichever is longer. The package then closes the connection.
-- Your producer throws, or the server closes or reloads. `server.close()` closes a held connection without waiting for `timeoutMs`.
+The package can also call your function earlier, because a connection can close for other reasons:
 
-`timeoutMs` takes a whole number from 1 to 2,147,483,647, and the method throws a `UhttpError` with the code `INVALID_HOLD` for any other value. The package counts the time from the end of the reply, or from the last time after that when the client makes room for bytes that the package holds in memory. When you call the method several times for one request, the package applies the longest limit. `stream.onClose()` and `c.req.signal` work as they do for any other reply, so `stream.onClose()` calls its function at the end of the reply. When the listener throws, the package passes the error to the logger of the app.
+- The client disconnects before it has the whole reply, or before your handler returns.
+- The client closes only its sending side. uWebSockets.js then closes the whole connection.
+- The client sends another request on the connection. uWebSockets.js then closes the connection without a reply to that request.
+- The client reads nothing for 10 seconds in the middle of a reply, or for `timeoutMs` where that is longer.
+- Your stream producer throws, or it writes fewer bytes than the length that you declare.
+- `server.close()` or `server.reload()` closes the connection without waiting for `timeoutMs`.
 
-uWebSockets.js sends the end of a chunked body only as it completes the response, after which the package can't observe the connection. For a held stream without a length, the package therefore ends the body itself with the trailer field `stream-complete: ?1`, which it lists in a `Trailer` header. An HTTP client can ignore that field. Text, JSON, and bytes go out with a `content-length`, apart from a body of 1 byte, which goes out as a chunk.
+The package calls your function once, whichever of these events comes first. If your function throws, the package passes the error to the logger of your app. When you call the method more than once for a request, the package calls every function that you pass and applies the longest `timeoutMs`.
 
-On a WebSocket route, call the method from a middleware. The package calls the listener once the WebSocket closes, and `timeoutMs` has no effect there. With `app.request()`, which opens no connection, the package calls the listener at the end of the reply.
+On a WebSocket route, call the method from a middleware. The package then calls your function when the WebSocket closes, however long `timeoutMs` is. In a test that uses `app.request()`, there is no connection to close, so the package calls your function at the end of the reply.
+
+When you stream a reply without a length, the package ends the body with the trailer field `stream-complete: ?1`. It sends that field because uWebSockets.js offers no other way to end a chunked body and then observe the connection. Your client can ignore the field, which the package also lists in the `Trailer` header of the reply.

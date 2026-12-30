@@ -62,10 +62,6 @@ export default async function buildApp() {
   const app = claimed('hang-adapter') ? createApp({ pubsub: adapterThatNeverStarts }) : createApp()
   app
     .get('/thread', c => c.text(String(threadId)))
-    .get('/held', c => {
-      c.holdUntilClientCloses(() => process.stdout.write('client closed\n'), { timeoutMs: 60_000 })
-      return c.text(String(threadId))
-    })
     .get('/heap', c => c.text(String(getHeapStatistics().heap_size_limit)))
     .get('/allocate', c => {
       const hoard: number[][] = []

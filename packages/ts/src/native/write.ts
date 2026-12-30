@@ -25,8 +25,8 @@ const CLOSE = headerBytes('close')
  * of the body, and it never calls a stream producer. The package discards the part of the request
  * body that your code left unread, and it closes the connection after the reply whenever
  * {@link Exchange.closesConnection} returns `true`. Before it starts a stream, the function attaches
- * the abort handler with {@link watchAbort}, because the response stays open. For a request with a
- * hold, {@link holdOf} returns its record, and the package holds the connection open after the reply.
+ * the abort handler with {@link watchAbort}, because the response stays open. When
+ * {@link holdOf} returns a record, the package keeps the connection open after the reply.
  *
  * @param res - The package passes the response of uWebSockets.js, which the caller has corked.
  * @param exchange - The package passes the state of the request, which stores the headers.
