@@ -66,6 +66,12 @@ Without a length, the package sends a chunked body through `write()` of uWebSock
 
 When the producer throws part of the way through, the package logs the error and closes the connection, so that the client can detect the truncated body. For a HEAD request, the package sends the headers alone, including the declared length where you passed one, and it calls the producer for the other methods only.
 
+An empty chunk adds nothing to the body, so the promise of that `stream.write()` resolves at once.
+
+## Send long replies to slow clients
+
+A client can pause in the middle of a long reply, as a media player does once its buffer is full. The package keeps the connection open during the pause, so that it can send the rest of the reply once the client reads again. When the client reads nothing for 60 seconds, however, the package closes the connection, because a stalled client can otherwise hold it for ever. nginx applies the same limit through [`send_timeout`](https://nginx.org/en/docs/http/ngx_http_core_module.html#send_timeout) by default. The limit covers streams as well as every reply from `c.text()`, `c.json()`, or `c.bytes()` with a body longer than 16 KiB.
+
 ## Send server-sent events
 
 `c.sse()` streams events with the content type `text/event-stream` and `cache-control: no-cache`:
@@ -112,7 +118,7 @@ The package can also call your function earlier, because a connection can close 
 - The client disconnects before it has the whole reply, or before your handler returns.
 - The client closes only its sending side. uWebSockets.js then closes the whole connection.
 - The client sends another request on the connection. uWebSockets.js then closes the connection without a reply to that request.
-- The client reads nothing for 10 seconds in the middle of a reply, or for `timeoutMs` where that is longer.
+- The client reads nothing for 60 seconds in the middle of a reply, or for `timeoutMs` where that is longer.
 - Your stream producer throws, or it writes fewer bytes than the length that you declare.
 - `server.close()` or `server.reload()` closes the connection without waiting for `timeoutMs`.
 

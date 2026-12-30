@@ -14,7 +14,7 @@ import { CLOSING, type Drain } from './drain.js'
 import { abandon, crash, finish, finishLater, finishPlainly } from './finish.js'
 import { admitFraming, admittedFraming, NO_BODY, type RequestFraming, readFraming } from './framing.js'
 import { refusesAnyConnection } from './refuse.js'
-import { plainHeadOf } from './write.js'
+import { canOverfillCork, plainHeadOf } from './write.js'
 
 type NativeHandler = (res: HttpResponse, req: HttpRequest) => void
 
@@ -122,9 +122,10 @@ function copiesLazily(route: CompiledRoute): boolean {
  * The handler makes the same framing checks as the handler of any other route, and sends the
  * request straight to the handler of the route, or through its middleware when it has any. When the
  * route and its middleware declare no header and no client address, and the request declares no
- * body, the package copies the request only when your code first reads `c.req`, and a plain 200
- * with a text or a JSON body goes out with one call into uWebSockets.js for its head. V8 compiles
- * that path into one function, so the package keeps every step of it inside the handler.
+ * body, the package copies the request only when your code first reads `c.req`. It then sends the
+ * head of a plain 200 from `c.text()`, `c.json()`, or `c.bytes()` with one call into
+ * uWebSockets.js. V8 compiles that path into one function, so the package keeps every step of it
+ * inside the handler.
  *
  * @param app - The package passes the compiled app.
  * @param route - The package passes the compiled route.
@@ -196,7 +197,13 @@ export function directHandler(
       const pending = runChain(context, exchange, layers, route.handler)
       const reply = exchange.reply
       const okHead = pending !== undefined || head || reply === undefined ? undefined : plainHeadOf(exchange, reply)
-      if (okHead === undefined || reply === undefined || exchange.closed || !exchange.writesReplyAlone()) {
+      if (
+        okHead === undefined ||
+        reply === undefined ||
+        canOverfillCork(reply.body) ||
+        exchange.closed ||
+        !exchange.writesReplyAlone()
+      ) {
         return settle(res, exchange, context, route, pending)
       }
       writePlainly(res, exchange, context, okHead, reply)
@@ -223,7 +230,7 @@ export function directHandler(
       return settle(res, exchange, context, route, settleResult(context, exchange, result))
     exchange.assign(result)
     const okHead = head ? undefined : plainHeadOf(exchange, result)
-    if (okHead === undefined || exchange.closed || !exchange.writesReplyAlone()) {
+    if (okHead === undefined || canOverfillCork(result.body) || exchange.closed || !exchange.writesReplyAlone()) {
       return settle(res, exchange, context, route, undefined)
     }
     try {

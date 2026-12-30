@@ -17,6 +17,13 @@ export const JSON_CONTENT_TYPE = 'application/json'
 export const TEXT_CONTENT_TYPE = 'text/plain; charset=UTF-8'
 
 /**
+ * The package sends this content type with a reply of bytes, unless your code sets another.
+ *
+ * @internal
+ */
+export const BYTES_CONTENT_TYPE = 'application/octet-stream'
+
+/**
  * Returns the error that a stream write must reject with, or `undefined` when the write can go
  * ahead.
  *
@@ -61,13 +68,13 @@ export function streamShortfallError(accepted: number, length: number | undefine
 export interface ResponseStream {
   /**
    * Sends one chunk of the body. The promise that the method returns stays pending while the client
-   * reads slowly.
+   * reads slowly. For an empty chunk, the promise resolves at once.
    *
    * @param chunk - The package sends a string as UTF-8.
-   * @returns The promise resolves to `true` once the package has written the chunk to the socket, or
-   * to `false` once the client has gone, so that your producer can stop. It rejects with a
-   * {@link UhttpError} with the code `INVALID_STREAM` when the chunk would take the body past the
-   * length that you declared, or when your producer has already returned.
+   * @returns The promise resolves to `true` once the socket has room for the next chunk, or to
+   * `false` once the client disconnects, so that your producer can stop. It rejects with a
+   * {@link UhttpError} with the code `INVALID_STREAM` when the chunk is longer than the rest of the
+   * length that you declare, or when you call the method after your producer returns.
    */
   write(chunk: string | Uint8Array): Promise<boolean>
   /**
