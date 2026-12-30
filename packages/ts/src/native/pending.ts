@@ -1,8 +1,8 @@
 import type { HttpResponse } from 'uWebSockets.js'
 import type { CORK_BUFFER_BYTES } from '../constants.js'
 import type { Context } from '../context.js'
-import type { Exchange } from '../exchange/index.js'
-import { dropConnection } from './close.js'
+import { closesBeforeBodyEnds, type Exchange } from '../exchange/index.js'
+import { closeAfterLingering, dropConnection } from './close.js'
 import { ClosingStream } from './stream.js'
 
 /**
@@ -55,7 +55,10 @@ export class PendingStream extends ClosingStream {
  * Sends a whole reply of more than {@link CORK_BUFFER_BYTES} and closes the connection once the
  * socket takes the last byte. uWebSockets.js passes a write of that length straight to the socket,
  * and it does the same with a write of any length inside `onWritable`. The socket therefore has the
- * whole reply once the last write succeeds.
+ * whole reply once the last write succeeds. When more of the request body is on its way at that
+ * point, the package discards the rest of the body before it closes the connection, because the
+ * operating system can reset a connection that closes with unread bytes, and the client can then
+ * lose the reply. {@link closeAfterLingering} closes the connection when the end of the body is late.
  *
  * @internal
  */
@@ -76,9 +79,16 @@ export class ClosingReply extends PendingStream {
   }
 
   protected override endReply(): void {
-    this.#exchange.end()
-    setImmediate(() => {
-      if (!this.#exchange.disconnected) dropConnection(this.res, this.#exchange)
+    const exchange = this.#exchange
+    if (closesBeforeBodyEnds(exchange)) {
+      exchange.lingering = true
+      closeAfterLingering(this.res, exchange)
+    }
+    exchange.end()
+    exchange.arrival.onEnd(() => {
+      setImmediate(() => {
+        if (!exchange.disconnected) dropConnection(this.res, exchange)
+      })
     })
   }
 }

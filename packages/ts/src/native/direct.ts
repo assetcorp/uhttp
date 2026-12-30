@@ -14,7 +14,7 @@ import { CLOSING, type Drain } from './drain.js'
 import { abandon, crash, finish, finishLater, finishPlainly } from './finish.js'
 import { admitFraming, admittedFraming, NO_BODY, type RequestFraming, readFraming } from './framing.js'
 import { refusesAnyConnection } from './refuse.js'
-import { plainHeadOf } from './write.js'
+import { canOverfillCork, plainHeadOf } from './write.js'
 
 type NativeHandler = (res: HttpResponse, req: HttpRequest) => void
 
@@ -197,7 +197,13 @@ export function directHandler(
       const pending = runChain(context, exchange, layers, route.handler)
       const reply = exchange.reply
       const okHead = pending !== undefined || head || reply === undefined ? undefined : plainHeadOf(exchange, reply)
-      if (okHead === undefined || reply === undefined || exchange.closed || !exchange.writesReplyAlone()) {
+      if (
+        okHead === undefined ||
+        reply === undefined ||
+        canOverfillCork(reply.body) ||
+        exchange.closed ||
+        !exchange.writesReplyAlone()
+      ) {
         return settle(res, exchange, context, route, pending)
       }
       writePlainly(res, exchange, context, okHead, reply)
@@ -224,7 +230,7 @@ export function directHandler(
       return settle(res, exchange, context, route, settleResult(context, exchange, result))
     exchange.assign(result)
     const okHead = head ? undefined : plainHeadOf(exchange, result)
-    if (okHead === undefined || exchange.closed || !exchange.writesReplyAlone()) {
+    if (okHead === undefined || canOverfillCork(result.body) || exchange.closed || !exchange.writesReplyAlone()) {
       return settle(res, exchange, context, route, undefined)
     }
     try {
